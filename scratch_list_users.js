@@ -1,0 +1,33 @@
+import { initializeApp } from 'firebase/app';
+import { getFirestore, collection, getDocs } from 'firebase/firestore';
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCMXHyNCiN5o1JvinpF74S26d9wpwFE75E",
+  authDomain: "quizmatrix-bc2c2.firebaseapp.com",
+  projectId: "quizmatrix-bc2c2",
+  storageBucket: "quizmatrix-bc2c2.firebasestorage.app",
+  messagingSenderId: "148719277028",
+  appId: "1:148719277028:web:1270fe178f566986cf752c"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
+async function listAllUsers() {
+  console.log("Listing all users from the 'users' collection:");
+  try {
+    const querySnapshot = await getDocs(collection(db, 'users'));
+    if (querySnapshot.empty) {
+      console.log("The 'users' collection is completely empty!");
+      return;
+    }
+    
+    querySnapshot.forEach(doc => {
+      console.log(`UID (Doc ID): ${doc.id} | Data:`, doc.data());
+    });
+  } catch (error) {
+    console.error("Failed to query users:", error);
+  }
+}
+
+listAllUsers();
