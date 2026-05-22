@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { db } from '../../firebase/config';
-import { doc, getDoc, documentId, query, collection, where, getDocs } from 'firebase/firestore';
 import { getUserBookmarks, toggleBookmark } from '../services/bookmarkService';
+import { getQuestionPool } from '../../services/questionPoolService';
 import { Bookmark, Inbox, ChevronRight, CheckCircle2, AlertCircle } from 'lucide-react';
 import Card from '../../components/shared/Card';
 import Loader from '../../admin/components/Loader';
@@ -24,19 +24,17 @@ const Bookmarks = () => {
         setBookmarks(userMarks);
 
         if (userMarks.length > 0) {
-          const qIds = userMarks.map(b => b.questionId);
-          // Firestore 'in' queries only support up to 30 items. Batching if needed.
-          const batches = [];
-          for (let i = 0; i < qIds.length; i += 30) {
-            batches.push(qIds.slice(i, i + 30));
-          }
-
-          let fetchedQuestions = {};
-          for (const batch of batches) {
-            const qQuery = query(collection(db, 'questions'), where(documentId(), 'in', batch));
-            const qSnap = await getDocs(qQuery);
-            qSnap.forEach(doc => {
-              fetchedQuestions[doc.id] = { id: doc.id, ...doc.data() };
+          const fetchedQuestions = {};
+          const bySubject = {};
+          userMarks.forEach((b) => {
+            if (!b.subjectId) return;
+            if (!bySubject[b.subjectId]) bySubject[b.subjectId] = [];
+            bySubject[b.subjectId].push(b.questionId);
+          });
+          for (const [subjectId, ids] of Object.entries(bySubject)) {
+            const pool = await getQuestionPool(subjectId);
+            pool.all.forEach((q) => {
+              if (ids.includes(q.id)) fetchedQuestions[q.id] = q;
             });
           }
           setQuestions(fetchedQuestions);

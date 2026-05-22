@@ -1,30 +1,39 @@
 import React from 'react';
+import { adminBtnDanger, adminBtnSecondary, adminModal, adminModalOverlay } from '../styles/adminClasses';
 
-const ConfirmModal = ({ isOpen, onClose, onConfirm, title, message, confirmText = 'Confirm', cancelText = 'Cancel', type = 'danger' }) => {
+const ConfirmModal = ({
+  isOpen,
+  onClose,
+  onConfirm,
+  title,
+  message,
+  confirmText = 'Confirm',
+  cancelText = 'Cancel',
+  type = 'danger',
+}) => {
   if (!isOpen) return null;
 
-  const btnClasses = type === 'danger' 
-    ? 'bg-red-600 hover:bg-red-700 text-white' 
-    : 'bg-indigo-600 hover:bg-indigo-700 text-white';
+  const confirmBtn =
+    type === 'danger'
+      ? adminBtnDanger
+      : 'inline-flex items-center justify-center px-4 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 rounded-lg transition';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black bg-opacity-50">
-      <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6 animate-in fade-in zoom-in duration-200">
-        <h3 className="text-xl font-bold text-gray-800 mb-4">{title}</h3>
-        <p className="text-gray-600 mb-6">{message}</p>
-        <div className="flex justify-end space-x-3">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50 transition"
-          >
+    <div className={adminModalOverlay}>
+      <div className={adminModal}>
+        <h3 className="text-lg sm:text-xl font-bold text-gray-900 dark:text-white mb-3 sm:mb-4">{title}</h3>
+        <p className="text-sm text-gray-600 dark:text-gray-400 mb-5 sm:mb-6">{message}</p>
+        <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 sm:gap-3">
+          <button type="button" onClick={onClose} className={adminBtnSecondary}>
             {cancelText}
           </button>
           <button
+            type="button"
             onClick={() => {
               onConfirm();
               onClose();
             }}
-            className={`px-4 py-2 rounded-lg font-medium transition ${btnClasses}`}
+            className={confirmBtn}
           >
             {confirmText}
           </button>

@@ -1,57 +1,95 @@
-import React from 'react';
-import { useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
+import { ArrowRight, Award, Check, ShieldCheck, Star, Zap } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { getActiveSubjects } from '../../admin/services/subjectService';
+import { getPricingConfig, getSubjectPrice } from '../../services/pricingConfigService';
 import Button from '../../components/shared/Button';
-import Card from '../../components/shared/Card';
-import { Check, ShieldCheck, Zap, Award, Star, ArrowRight } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
 
 const PricingPage = () => {
   const navigate = useNavigate();
-  const { currentUser } = useAuth();
+  const toast = useToast();
+  const [subjects, setSubjects] = useState([]);
+  const [selectedSubject, setSelectedSubject] = useState('');
+  const [monthlyPrice, setMonthlyPrice] = useState(0);
+  const [threeMonthPrice, setThreeMonthPrice] = useState(0);
+
+  useEffect(() => {
+    const fetchSubjects = async () => {
+      try {
+        const activeSubjects = await getActiveSubjects();
+        setSubjects(activeSubjects);
+        if (activeSubjects.length > 0) {
+          setSelectedSubject(activeSubjects[0].id);
+        }
+      } catch (error) {
+        console.error('Error loading subjects for pricing:', error);
+      }
+    };
+
+    fetchSubjects();
+  }, []);
+
+  useEffect(() => {
+    document.title = "Select Subject Subscription Plan - Premium Practice Mock Exams";
+    const metaDesc = document.querySelector('meta[name="description"]');
+    if (metaDesc) {
+      metaDesc.setAttribute('content', "Choose a payment tier to unlock full question pools, customized exam generation, and progress metrics for your studies.");
+    }
+  }, []);
 
   const handleCheckout = (planId) => {
-    navigate(`/student/checkout?plan=${planId}`);
+    if (!selectedSubject) {
+      toast.error('Please select a subject before continuing.');
+      return;
+    }
+    navigate(`/student/checkout?plan=${planId}&subject=${selectedSubject}`);
   };
+
+  const selected = subjects.find((s) => s.id === selectedSubject) || {};
+
+  useEffect(() => {
+    const loadPrices = async () => {
+      if (!selectedSubject) return;
+      const subject = subjects.find((s) => s.id === selectedSubject) || {};
+      await getPricingConfig(true);
+      const monthly = await getSubjectPrice(selectedSubject, 'monthly', subject, true);
+      const threeMonth = await getSubjectPrice(selectedSubject, 'three_month', subject, true);
+      setMonthlyPrice(monthly);
+      setThreeMonthPrice(threeMonth);
+    };
+    loadPrices();
+  }, [selectedSubject, subjects]);
 
   const plans = [
     {
-      id: 'basic',
-      name: 'Basic Plan',
-      price: '₹299',
+      id: 'monthly',
+      name: 'Monthly Access',
+      price: monthlyPrice,
       duration: '/month',
-      description: 'Perfect for students starting their preparation journey.',
+      description: `Access to ${selected.name || 'this subject'} for 1 month.`,
       features: [
-        'Access to core mathematical subjects',
-        'Standard mock tests & daily challenges',
-        'Basic progress analytics',
-        'Community leaderboard access'
+        'Subject course content',
+        'Structured mock tests & daily challenges',
+        'Performance analytics'
       ],
-      notIncluded: [
-        'Advanced performance insights',
-        'Custom test generation limits',
-        'Priority email support'
-      ],
-      buttonText: 'Start Basic',
+      buttonText: 'Pay Monthly',
       popular: false,
       icon: <Zap className="w-6 h-6 text-indigo-500" />
     },
     {
-      id: 'premium',
-      name: 'Premium Access',
-      price: '₹599',
-      duration: '/month',
-      description: 'The ultimate toolkit for serious academic excellence.',
+      id: 'three_month',
+      name: '3‑Month Access',
+      price: threeMonthPrice,
+      duration: '/3 months',
+      description: `Access to ${selected.name || 'this subject'} for 3 months.`,
       features: [
-        'Unlimited access to all subjects',
-        'Advanced historical performance analytics',
-        'Unlimited custom practice exams',
-        'Detailed step-by-step solutions',
-        'Priority mentor support',
-        'Exclusive mastery badges'
+        'Subject course content',
+        'Structured mock tests & daily challenges',
+        'Performance analytics'
       ],
-      notIncluded: [],
-      buttonText: 'Get Premium',
+      buttonText: 'Pay ₹',
       popular: true,
       icon: <Star className="w-6 h-6 text-amber-500" />
     }
@@ -75,7 +113,7 @@ const PricingPage = () => {
           transition={{ delay: 0.1 }}
           className="text-4xl md:text-5xl font-black text-gray-900 dark:text-white tracking-tight leading-tight mb-6"
         >
-          Simple pricing for <span className="bg-gradient-to-r from-indigo-600 to-purple-650 bg-clip-text text-transparent">excellent results</span>.
+          Subject access plans for <span className="bg-gradient-to-r from-indigo-600 to-purple-650 bg-clip-text text-transparent">focused learning</span>.
         </motion.h1>
         <motion.p 
           initial={{ opacity: 0, y: 10 }}
@@ -85,6 +123,28 @@ const PricingPage = () => {
         >
           No hidden fees, no complicated tiers. Just pure educational value designed to help you master mathematics and science efficiently.
         </motion.p>
+
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.3 }}
+          className="mt-8 w-full max-w-md mx-auto"
+        >
+          <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Choose Subject</label>
+          <select
+            value={selectedSubject}
+            onChange={(e) => setSelectedSubject(e.target.value)}
+            className="w-full rounded-2xl border border-gray-300 dark:border-gray-800 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 px-4 py-3 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 outline-none"
+          >
+            {subjects.length === 0 ? (
+              <option value="">Loading subjects...</option>
+            ) : (
+              subjects.map((subject) => (
+                <option key={subject.id} value={subject.id}>{subject.name}</option>
+              ))
+            )}
+          </select>
+        </motion.div>
       </div>
 
       {/* Pricing Cards */}
@@ -123,7 +183,7 @@ const PricingPage = () => {
               <p className="text-gray-500 dark:text-gray-400 text-sm mb-6 h-10">{plan.description}</p>
               
               <div className="mb-8 flex items-baseline gap-1">
-                <span className="text-4xl font-black text-gray-900 dark:text-white">{plan.price}</span>
+                <span className="text-4xl font-black text-gray-900 dark:text-white">{plan.price && plan.price > 0 ? `₹${plan.price}` : 'Contact'}</span>
                 <span className="text-gray-500 dark:text-gray-400 font-semibold">{plan.duration}</span>
               </div>
 
@@ -134,7 +194,7 @@ const PricingPage = () => {
                 onClick={() => handleCheckout(plan.id)}
                 className="mb-8 font-bold"
               >
-                {plan.buttonText}
+                {(plan.price && plan.price > 0) ? `Pay ₹${plan.price}` : plan.buttonText}
                 <ArrowRight className="w-4 h-4 ml-2" />
               </Button>
 
@@ -147,7 +207,7 @@ const PricingPage = () => {
                       <span>{feature}</span>
                     </li>
                   ))}
-                  {plan.notIncluded.map((feature, i) => (
+                  {plan.notIncluded?.map((feature, i) => (
                     <li key={`not-${i}`} className="flex items-start gap-3 text-sm text-gray-400 dark:text-gray-600 opacity-60">
                       <div className="w-5 h-5 flex items-center justify-center shrink-0">
                         <div className="w-1.5 h-1.5 rounded-full bg-gray-300 dark:bg-gray-700" />

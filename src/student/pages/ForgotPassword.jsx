@@ -1,12 +1,12 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { useAuth } from '../../context/AuthContext';
-import { useToast } from '../../context/ToastContext';
-import Input from '../../components/shared/Input';
+import { ArrowLeft, CheckCircle2, Mail } from 'lucide-react';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import Button from '../../components/shared/Button';
 import Card from '../../components/shared/Card';
-import { Mail, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import Input from '../../components/shared/Input';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
 
 const ForgotPassword = () => {
   const [email, setEmail] = useState('');
@@ -53,7 +53,7 @@ const ForgotPassword = () => {
         }
         toast.error(friendlyError);
       }
-    } catch (error) {
+    } catch {
       toast.error('An unexpected error occurred. Please try again.');
     } finally {
       setLoading(false);

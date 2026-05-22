@@ -1,27 +1,28 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { db } from '../../firebase/config';
-import { collection, query, getDocs } from 'firebase/firestore';
-import { motion, AnimatePresence } from 'framer-motion';
+import { collection, getDocs } from 'firebase/firestore';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+    BookOpen,
+    Clock,
+    Info,
+    Lock,
+    RefreshCw,
+    Search,
+    ShieldCheck,
+    Target,
+    TrendingUp,
+    Trophy,
+    Zap
+} from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import Button from '../../components/shared/Button';
+import Card from '../../components/shared/Card';
 import PageLoader from '../../components/shared/PageLoader';
 import { useAuth } from '../../context/AuthContext';
-import Card from '../../components/shared/Card';
-import Button from '../../components/shared/Button';
-import {
-  Trophy,
-  Target,
-  Clock,
-  Calendar,
-  Search,
-  BookOpen,
-  TrendingUp,
-  RefreshCw,
-  Award,
-  Zap,
-  Info,
-  ShieldCheck,
-  Lock
-} from 'lucide-react';
+import { db } from '../../firebase/config';
+import { getCachedLeaderboard } from '../../services/leaderboardCacheService';
+import { isAdmin } from '../../utils/authHelpers';
+import { getUserSubscriptions } from '../services/studentService';
 
 // ── Time range filter helpers ────────────────────────────────────────────────
 const getStartDateForRange = (range) => {
@@ -78,9 +79,8 @@ const RankBadge = ({ index }) => {
 
 const Leaderboard = () => {
   const { currentUser, userData } = useAuth();
+  const [hasAccess, setHasAccess] = useState(false);
   
-  const isPremiumSubscribed = currentUser?.email === 'peddu2004@gmail.com' || userData?.subscription === 'premium';
-
   // Filtering States
   const [activeRange, setActiveRange] = useState('alltime'); // 'daily', 'weekly', 'monthly', 'alltime'
   const [selectedSubject, setSelectedSubject] = useState('all'); // 'all' (Overall), or specific subjectName
@@ -94,15 +94,20 @@ const Leaderboard = () => {
 
   // Load raw leaderboard data and subjects list
   const loadData = useCallback(async (isSilent = false) => {
-    if (!isPremiumSubscribed) {
-      setLoading(false);
-      setRefreshing(false);
-      return;
-    }
     if (isSilent) setRefreshing(true);
     else setLoading(true);
-    
+
     try {
+      const subscriptions = currentUser ? await getUserSubscriptions(currentUser.uid) : [];
+      const access = isAdmin(userData) || subscriptions.length > 0;
+      setHasAccess(access);
+
+      if (!access) {
+        setRawEntries([]);
+        setSubjects([]);
+        return;
+      }
+
       // 1. Fetch subjects to populate filtering list
       const subjectsSnap = await getDocs(collection(db, 'subjects'));
       const activeSubjects = subjectsSnap.docs
@@ -110,21 +115,19 @@ const Leaderboard = () => {
         .filter(s => s.isActive);
       setSubjects(activeSubjects);
 
-      // 2. Fetch the flat automated leaderboard records
-      const leaderboardSnap = await getDocs(collection(db, 'leaderboard'));
-      const leaderboardData = leaderboardSnap.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
-      
-      setRawEntries(leaderboardData);
+      const subjectIds = activeSubjects.map((s) => s.id);
+      const leaderboardData = await getCachedLeaderboard(subjectIds, isSilent);
+      setRawEntries(leaderboardData.map((e) => ({
+        ...e,
+        subject: activeSubjects.find((s) => s.id === e.subjectId)?.name || e.subjectId,
+      })));
     } catch (err) {
       console.error('Leaderboard load failed:', err);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [isPremiumSubscribed]);
+  }, [currentUser]);
 
   useEffect(() => {
     loadData();
@@ -218,10 +221,16 @@ const Leaderboard = () => {
     : 0;
 
   if (loading) {
-    return <PageLoader label="Fetching academic standings..." />;
+    return (
+      <PageLoader
+        label="Loading leaderboard"
+        hint="Ranking students by score for the selected subject."
+        steps={['Fetching rankings…', 'Applying filters…']}
+      />
+    );
   }
 
-  if (!isPremiumSubscribed) {
+  if (!hasAccess) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-16 text-center">
         <motion.div
@@ -240,21 +249,21 @@ const Leaderboard = () => {
           </div>
 
           <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-400 border border-indigo-100/40 dark:border-indigo-900/25 text-xxs font-black tracking-wider uppercase mb-4">
-            🏆 Premium Feature
+            🏆 Subject Access Required
           </div>
 
           <h2 className="text-3xl font-black text-gray-950 dark:text-white tracking-tight sm:text-4xl max-w-lg mx-auto leading-tight">
-            Unlock Official Leaderboard Standings
+            Unlock subject access to view full leaderboards
           </h2>
           <p className="mt-4 text-sm font-semibold text-gray-500 dark:text-gray-400 max-w-xl mx-auto leading-relaxed">
-            The global rankings, student standings, subject isolated leaderboards, and peer statistics are exclusive premium capabilities. Subscribe to ApexPrep Premium to compete, track your standings, and prove your capabilities.
+            Leaderboard rankings are available once you have access to at least one subject. Unlock the subject you need to start comparing performance.
           </p>
 
           {/* Pricing link CTA */}
           <div className="mt-8 flex flex-col sm:flex-row justify-center items-center gap-4">
             <Link to="/student/pricing">
               <Button variant="gradient" size="lg" icon={<Trophy className="w-5 h-5" />}>
-                Go Premium
+                View Access Plans
               </Button>
             </Link>
             <Link to="/student/dashboard">

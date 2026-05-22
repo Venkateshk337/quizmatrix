@@ -8,6 +8,12 @@ import ConfirmModal from '../components/ConfirmModal';
 import ToastNotification from '../components/ToastNotification';
 import Loader from '../components/Loader';
 import { Edit2, Trash2 } from 'lucide-react';
+import {
+  adminPageTitle,
+  adminPageSubtitle,
+  adminPanel,
+  adminSelect,
+} from '../styles/adminClasses';
 
 const ManageTests = () => {
   const navigate = useNavigate();
@@ -84,7 +90,7 @@ const ManageTests = () => {
       header: 'Subject', 
       accessor: 'subject',
       render: (row) => (
-        <span className="text-sm bg-gray-100 px-2 py-1 rounded">
+        <span className="text-sm bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-300 px-2 py-1 rounded">
           {subjects.find(s => s.id === row.subject)?.name || 'Unknown'}
         </span>
       )
@@ -94,9 +100,11 @@ const ManageTests = () => {
       accessor: 'difficulty',
       render: (row) => (
         <span className={`px-2 py-1 rounded text-xs font-semibold ${
-          row.difficulty === 'easy' ? 'bg-green-100 text-green-700' :
-          row.difficulty === 'medium' ? 'bg-yellow-100 text-yellow-700' :
-          'bg-red-100 text-red-700'
+          row.difficulty === 'easy'
+            ? 'bg-green-100 text-green-700 dark:bg-green-950/50 dark:text-green-300'
+            : row.difficulty === 'medium'
+              ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-950/50 dark:text-yellow-300'
+              : 'bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300'
         }`}>
           {row.difficulty}
         </span>
@@ -111,14 +119,14 @@ const ManageTests = () => {
         <div className="flex space-x-2">
           <button 
             onClick={() => navigate(`/admin/create-test?id=${row.id}`)}
-            className="p-1 text-blue-600 hover:bg-blue-50 rounded transition" 
+            className="p-1 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded transition" 
             title="Edit"
           >
             <Edit2 className="w-4 h-4" />
           </button>
           <button 
             onClick={() => handleDeleteClick(row)}
-            className="p-1 text-red-600 hover:bg-red-50 rounded transition" 
+            className="p-1 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded transition" 
             title="Delete"
           >
             <Trash2 className="w-4 h-4" />
@@ -132,14 +140,14 @@ const ManageTests = () => {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-gray-800">Manage Tests</h2>
-          <p className="text-gray-600">View and manage all created tests</p>
+          <h2 className={adminPageTitle}>Manage Tests</h2>
+          <p className={adminPageSubtitle}>View and manage all created tests</p>
         </div>
         <div className="flex flex-col sm:flex-row items-center space-y-2 sm:space-y-0 sm:space-x-3 w-full sm:w-auto">
           <select
             value={subjectFilter}
             onChange={(e) => setSubjectFilter(e.target.value)}
-            className="w-full sm:w-auto px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none transition"
+            className={`${adminSelect} w-full sm:w-auto sm:max-w-[200px]`}
           >
             <option value="all">All Subjects</option>
             {subjects.map(sub => (
@@ -149,7 +157,7 @@ const ManageTests = () => {
           <select
             value={difficultyFilter}
             onChange={(e) => setDifficultyFilter(e.target.value)}
-            className="px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none transition"
+            className={`${adminSelect} sm:max-w-[180px] shrink-0`}
           >
             <option value="all">All Difficulties</option>
             <option value="easy">Easy</option>
@@ -162,7 +170,7 @@ const ManageTests = () => {
         </div>
       </div>
 
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200">
+      <div className={adminPanel}>
         {loading ? (
           <Loader text="Loading tests..." />
         ) : (

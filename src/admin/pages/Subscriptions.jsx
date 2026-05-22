@@ -6,7 +6,13 @@ import SearchBar from '../components/SearchBar';
 import DashboardCard from '../components/DashboardCard';
 import Loader from '../components/Loader';
 import ToastNotification from '../components/ToastNotification';
-import { ShieldCheck, Clock, XCircle, Users } from 'lucide-react';
+import { ShieldCheck, Clock, Users } from 'lucide-react';
+import {
+  adminPageSubtitle,
+  adminPageTitle,
+  adminPanel,
+  adminSelect,
+} from '../styles/adminClasses';
 
 const Subscriptions = () => {
   const [subscriptions, setSubscriptions] = useState([]);
@@ -76,17 +82,17 @@ const Subscriptions = () => {
   const expiredCount = subscriptions.filter(s => s.status === 'expired').length;
 
   const columns = [
-    { header: 'Sub ID', accessor: 'id', render: (row) => <span className="font-mono text-xs text-gray-500">{row.id.substring(0, 8)}...</span> },
-    { header: 'User UID', accessor: 'uid', render: (row) => <span className="font-mono text-xs">{row.uid.substring(0, 8)}...</span> },
-    { header: 'Plan', accessor: 'planName', render: (row) => <span className="font-bold text-gray-900">{row.planName}</span> },
+    { header: 'Sub ID', accessor: 'id', render: (row) => <span className="font-mono text-xs text-gray-500 dark:text-gray-400">{row.id.substring(0, 8)}...</span> },
+    { header: 'User UID', accessor: 'uid', render: (row) => <span className="font-mono text-xs text-gray-700 dark:text-gray-300">{row.uid?.substring(0, 8)}...</span> },
+    { header: 'Plan', accessor: 'planName', render: (row) => <span className="font-bold text-gray-900 dark:text-white">{row.planName}</span> },
     { 
       header: 'Status', 
       accessor: 'status',
       render: (row) => {
         const colors = {
-          active: 'bg-green-100 text-green-800',
-          expired: 'bg-red-100 text-red-800',
-          cancelled: 'bg-gray-100 text-gray-800'
+          active: 'bg-green-100 text-green-800 dark:bg-green-950/50 dark:text-green-300',
+          expired: 'bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-300',
+          cancelled: 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-300',
         };
         return <span className={`px-2 py-1 rounded text-xs font-semibold uppercase tracking-wider ${colors[row.status] || colors.cancelled}`}>{row.status}</span>;
       }
@@ -103,22 +109,25 @@ const Subscriptions = () => {
         <div className="flex gap-2">
           {row.status !== 'active' && (
             <button 
+              type="button"
               onClick={() => handleUpdateStatus(row.id, 'active')}
-              className="px-2 py-1 bg-green-50 text-green-600 hover:bg-green-100 rounded text-xs font-bold transition-colors"
+              className="px-2 py-1 bg-green-50 dark:bg-green-950/40 text-green-600 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-950/60 rounded text-xs font-bold transition-colors"
             >
               Activate
             </button>
           )}
           <button 
+            type="button"
             onClick={() => handleExtend(row.id, row.expiryDate)}
-            className="px-2 py-1 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 rounded text-xs font-bold transition-colors"
+            className="px-2 py-1 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 dark:hover:bg-indigo-950/60 rounded text-xs font-bold transition-colors"
           >
             Extend 30D
           </button>
           {row.status === 'active' && (
             <button 
+              type="button"
               onClick={() => handleUpdateStatus(row.id, 'cancelled')}
-              className="px-2 py-1 bg-red-50 text-red-600 hover:bg-red-100 rounded text-xs font-bold transition-colors"
+              className="px-2 py-1 bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/60 rounded text-xs font-bold transition-colors"
             >
               Cancel
             </button>
@@ -129,13 +138,13 @@ const Subscriptions = () => {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6 min-w-0">
       <div>
-        <h2 className="text-2xl font-bold text-gray-800">Subscription Management</h2>
-        <p className="text-gray-600">View and manage global platform subscriptions</p>
+        <h2 className={adminPageTitle}>Subscription Management</h2>
+        <p className={adminPageSubtitle}>View and manage platform subscriptions</p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
         <DashboardCard 
           title="Total Grants" 
           value={subscriptions.length} 
@@ -156,15 +165,15 @@ const Subscriptions = () => {
         />
       </div>
 
-      <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-200">
-        <div className="flex flex-col md:flex-row gap-4 mb-4">
-          <div className="flex-1">
+      <div className={`${adminPanel} p-3 sm:p-4`}>
+        <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 mb-4 min-w-0">
+          <div className="flex-1 min-w-0">
             <SearchBar value={searchTerm} onChange={setSearchTerm} placeholder="Search by UID or Plan..." />
           </div>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none transition"
+            className={`${adminSelect} sm:max-w-[200px] shrink-0`}
           >
             <option value="all">All Statuses</option>
             <option value="active">Active</option>

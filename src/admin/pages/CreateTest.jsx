@@ -74,14 +74,14 @@ const CreateTest = () => {
         subject: subject
       };
 
-      const docRef = await addDoc(collection(db, 'questions'), questionData);
-      const savedQuestion = { id: docRef.id, ...questionData };
+      const { createQuestion } = await import('../services/questionService');
+      const savedQuestion = await createQuestion({ ...questionData, subject });
 
       // 1. Add to local questions pool
       setQuestions(prev => [savedQuestion, ...prev]);
 
       // 2. Auto-select this newly created question
-      setSelectedQuestionIds(prev => [...prev, docRef.id]);
+      setSelectedQuestionIds(prev => [...prev, savedQuestion.id]);
 
       // 3. Reset state & notify
       setIsQuestionModalOpen(false);
@@ -137,12 +137,10 @@ const CreateTest = () => {
 
         // 1. Fetch current questions in database to check for duplicates under the selected subject
         const existingLookup = new Map();
-        const questionsSnap = await getDocs(collection(db, 'questions'));
-        questionsSnap.forEach((docSnap) => {
-          const qData = docSnap.data();
-          if (qData.subject === subject) {
-            existingLookup.set(normalizeText(qData.question), docSnap.id);
-          }
+        const { getQuestionsBySubject } = await import('../services/questionService');
+        const existingQs = await getQuestionsBySubject(subject);
+        existingQs.forEach((qData) => {
+          existingLookup.set(normalizeText(qData.question), qData.id);
         });
 
         // 2. Validate and map
@@ -208,12 +206,9 @@ const CreateTest = () => {
 
       // 1. Upload new unique questions to Firestore in bulk batch if any exist
       if (newUniqueQuestions.length > 0) {
-        const batch = writeBatch(db);
-        const docRefs = [];
-
-        newUniqueQuestions.forEach(q => {
-          const newDocRef = doc(collection(db, 'questions'));
-          const questionData = {
+        const { createQuestion } = await import('../services/questionService');
+        for (const q of newUniqueQuestions) {
+          const savedQ = await createQuestion({
             subject,
             question: q.question,
             options: q.options,
@@ -221,19 +216,10 @@ const CreateTest = () => {
             difficulty: q.difficulty,
             topic: q.topic,
             marks: q.marks,
-            createdAt: new Date()
-          };
-          batch.set(newDocRef, questionData);
-          docRefs.push({ id: newDocRef.id, ...questionData });
-        });
-
-        await batch.commit();
-
-        // Push newly created doc IDs and local questions
-        docRefs.forEach(savedQ => {
+          });
           addedIds.push(savedQ.id);
           newlyCreatedQuestions.push(savedQ);
-        });
+        }
       }
 
       // 2. Append newly created questions to local questions pool
@@ -268,13 +254,13 @@ const CreateTest = () => {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [querySnapshot, subjectsData] = await Promise.all([
-          getDocs(collection(db, 'questions')),
-          getActiveSubjects()
+        const { getAllQuestions } = await import('../services/questionService');
+        const [qs, subjectsData] = await Promise.all([
+          getAllQuestions(),
+          getActiveSubjects(),
         ]);
         
         setSubjects(subjectsData);
-        const qs = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
         setQuestions(qs);
 
         if (isEditMode) {

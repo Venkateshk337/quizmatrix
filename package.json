@@ -5,9 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "functions:emulators": "firebase emulators:start --only functions",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "fix:admin": "node scripts/promote-admin.js",
+    "check:admin": "node scripts/check-admin-profile.js"
   },
   "dependencies": {
     "@tailwindcss/postcss": "^4.3.0",

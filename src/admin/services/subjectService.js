@@ -1,34 +1,51 @@
 // Subject Service
 // Reusable functions for subject CRUD operations
-import { db } from '../../firebase/config';
-import { 
-  collection, 
-  addDoc, 
-  getDocs, 
-  updateDoc, 
-  deleteDoc, 
-  doc, 
-  query, 
-  where,
-  orderBy,
-  getDoc,
-  setDoc
+import {
+    addDoc,
+    collection,
+    deleteDoc,
+    doc,
+    getDoc,
+    getDocs,
+    orderBy,
+    query,
+    setDoc,
+    updateDoc
 } from 'firebase/firestore';
+import { db } from '../../firebase/config';
 
 const SUBJECTS_COLLECTION = 'subjects';
+const SUBJECTS_CACHE_KEY = 'subjectsCache';
+
+export const invalidateSubjectsCache = () => {
+  localStorage.removeItem(SUBJECTS_CACHE_KEY);
+};
 
 /**
  * Get all subjects from Firestore
  * @returns {Promise<Array>} Array of subject objects
  */
-export const getAllSubjects = async () => {
+export const getAllSubjects = async (forceRefresh = false) => {
   try {
+    if (!forceRefresh) {
+      const cachedData = localStorage.getItem(SUBJECTS_CACHE_KEY);
+      if (cachedData) {
+        const { timestamp, subjects } = JSON.parse(cachedData);
+        if (Date.now() - timestamp < 60 * 60 * 1000) {
+          return subjects;
+        }
+      }
+    }
+
     const q = query(collection(db, SUBJECTS_COLLECTION), orderBy('createdAt', 'desc'));
     const querySnapshot = await getDocs(q);
-    return querySnapshot.docs.map(doc => ({
+    const subjects = querySnapshot.docs.map(doc => ({
       id: doc.id,
       ...doc.data()
     }));
+    
+    localStorage.setItem(SUBJECTS_CACHE_KEY, JSON.stringify({ timestamp: Date.now(), subjects }));
+    return subjects;
   } catch (error) {
     console.error('Error fetching subjects:', error);
     throw new Error('Failed to fetch subjects');
@@ -42,7 +59,14 @@ export const getAllSubjects = async () => {
 export const getActiveSubjects = async () => {
   try {
     const allSubjects = await getAllSubjects();
-    return allSubjects.filter(sub => sub.isActive);
+    // Support multiple possible admin flags used historically for "active" subjects
+    return allSubjects.filter(sub =>
+      !sub?.isDeleted &&
+      (sub?.isActive === true ||
+      sub?.active === true ||
+      sub?.published === true ||
+      (typeof sub?.status === 'string' && sub.status.toLowerCase() === 'active'))
+    );
   } catch (error) {
     console.error('Error fetching active subjects:', error);
     throw new Error('Failed to fetch active subjects');
@@ -88,9 +112,11 @@ export const createSubject = async (subjectData, customId = null) => {
         throw new Error('Subject Document ID already exists');
       }
       await setDoc(docRef, data);
+      invalidateSubjectsCache();
       return { id: customId.trim(), ...subjectData };
     } else {
       const docRef = await addDoc(collection(db, SUBJECTS_COLLECTION), data);
+      invalidateSubjectsCache();
       return { id: docRef.id, ...subjectData };
     }
   } catch (error) {
@@ -109,6 +135,7 @@ export const updateSubject = async (subjectId, subjectData) => {
   try {
     const docRef = doc(db, SUBJECTS_COLLECTION, subjectId);
     await updateDoc(docRef, subjectData);
+    invalidateSubjectsCache();
   } catch (error) {
     console.error('Error updating subject:', error);
     throw new Error('Failed to update subject');
@@ -123,7 +150,12 @@ export const updateSubject = async (subjectId, subjectData) => {
 export const deleteSubject = async (subjectId) => {
   try {
     const docRef = doc(db, SUBJECTS_COLLECTION, subjectId);
-    await deleteDoc(docRef);
+    await updateDoc(docRef, {
+      isDeleted: true,
+      archivedAt: new Date().toISOString(),
+      isActive: false,
+    });
+    invalidateSubjectsCache();
   } catch (error) {
     console.error('Error deleting subject:', error);
     throw new Error('Failed to delete subject');

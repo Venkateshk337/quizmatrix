@@ -5,6 +5,10 @@ import { useAuth } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import Loader from '../../admin/components/Loader';
 import ToastNotification from '../../admin/components/ToastNotification';
+import {
+  formatChallengeDurationLabel,
+  resolveChallengeTimeSeconds,
+} from '../../utils/challengeDuration';
 
 const DailyChallenge = () => {
   const { currentUser, userData } = useAuth();
@@ -57,21 +61,23 @@ const DailyChallenge = () => {
       setLoading(true);
       // Fetch questions
       const qIds = challenge.questionIds || [];
+      const subjectId = challenge.subjectId || challenge.subject;
       const qData = [];
-      
-      // Batch fetch questions (simple loop for mock, use 'in' query for prod)
-      for (let i=0; i < qIds.length; i+=10) {
-        const chunk = qIds.slice(i, i+10);
-        if (chunk.length > 0) {
-          const qQuery = query(collection(db, 'questions'), where('__name__', 'in', chunk));
-          const qSnap = await getDocs(qQuery);
-          qSnap.forEach(doc => qData.push({ id: doc.id, ...doc.data() }));
-        }
+
+      if (subjectId && qIds.length > 0) {
+        const { getQuestionsByIds } = await import('../../services/questionPoolService');
+        const loaded = await getQuestionsByIds(subjectId, qIds);
+        qData.push(...loaded);
+      }
+
+      if (qData.length === 0) {
+        setToast({ show: true, message: 'No questions found for this challenge.', type: 'error' });
+        return;
       }
 
       setQuestions(qData);
-      setActiveChallenge(challenge);
-      setTimeLeft(challenge.duration * 60);
+      setActiveChallenge({ ...challenge, subjectId });
+      setTimeLeft(resolveChallengeTimeSeconds(challenge, qData.length));
       setCurrentIndex(0);
       setSelectedAnswers({});
     } catch (error) {
@@ -115,32 +121,16 @@ const DailyChallenge = () => {
     else if (correctAnswers > 0) pointsEarned += Math.floor((correctAnswers / questions.length) * (activeChallenge.rewardPoints / 2));
 
     try {
-      // Record attempt and update points
-      const userRef = doc(db, 'users', currentUser.uid);
-      const userDoc = await getDoc(userRef);
-      const fetchedUserData = userDoc.exists() ? userDoc.data() : {};
-      const attempted = fetchedUserData.attemptedChallenges || [];
-      
-      const dataToSet = {
-        rewardPoints: increment(pointsEarned),
-        attemptedChallenges: [...attempted, activeChallenge.id]
-      };
+      const analyticsRef = doc(db, 'userAnalytics', currentUser.uid);
+      const analyticsSnap = await getDoc(analyticsRef);
+      const prev = analyticsSnap.exists() ? analyticsSnap.data() : {};
+      const attempted = prev.attemptedChallenges || [];
 
-      // If user document does not exist, initialize it with necessary student profile fields
-      if (!userDoc.exists()) {
-        dataToSet.uid = currentUser.uid;
-        dataToSet.email = currentUser.email || '';
-        dataToSet.name = currentUser.displayName || currentUser.email?.split('@')[0] || 'Student';
-        dataToSet.role = 'student';
-        dataToSet.totalScore = 0;
-        dataToSet.testsAttempted = 0;
-        dataToSet.streakCount = 0;
-        dataToSet.createdAt = new Date().toISOString();
-        dataToSet.lastActive = new Date().toISOString();
-        dataToSet.subscriptions = {};
-      }
-      
-      await setDoc(userRef, dataToSet, { merge: true });
+      await setDoc(analyticsRef, {
+        rewardPoints: increment(pointsEarned),
+        attemptedChallenges: [...attempted, activeChallenge.id],
+        updatedAt: new Date().toISOString(),
+      }, { merge: true });
 
       // Record challenge attempt details in challengeResults collection
       await addDoc(collection(db, 'challengeResults'), {
@@ -178,19 +168,36 @@ const DailyChallenge = () => {
     return `${m}:${s.toString().padStart(2, '0')}`;
   };
 
-  if (loading && !activeChallenge) return <Loader text="Loading challenges..." />;
+  if (loading && !activeChallenge) {
+    return (
+      <Loader
+        text="Loading daily challenges"
+        hint="Fetching today's challenge and your progress."
+        steps={['Checking active challenge…', 'Loading questions…']}
+      />
+    );
+  }
 
   // Challenge execution view
   if (activeChallenge) {
     const currentQ = questions[currentIndex];
-    if (!currentQ) return <Loader text="Loading questions..." />;
+    if (!currentQ) {
+      return (
+        <Loader
+          text="Loading challenge questions"
+          hint="Preparing your question set. One moment."
+        />
+      );
+    }
 
     return (
       <div className="max-w-4xl mx-auto bg-white rounded-2xl shadow-lg border border-yellow-200 overflow-hidden">
         <div className="bg-gradient-to-r from-yellow-500 to-orange-500 p-6 text-white flex justify-between items-center">
           <div>
             <h2 className="text-2xl font-bold">{activeChallenge.title}</h2>
-            <p className="text-yellow-100 opacity-90 text-sm">Reward: {activeChallenge.rewardPoints} Points</p>
+            <p className="text-yellow-100 opacity-90 text-sm">
+              {questions.length} questions · {formatChallengeDurationLabel(questions.length)} · {activeChallenge.rewardPoints} pts
+            </p>
           </div>
           <div className={`px-4 py-2 bg-white bg-opacity-20 rounded-lg text-xl font-bold font-mono ${timeLeft < 30 ? 'animate-pulse text-red-200' : ''}`}>
             ⏱️ {formatTime(timeLeft)}
@@ -304,7 +311,13 @@ const DailyChallenge = () => {
                   <p className="text-gray-600 text-sm mb-6">{challenge.description}</p>
                   
                   <div className="flex justify-between text-sm text-gray-500 mb-6 font-medium">
-                    <div className="flex items-center"><span className="mr-1">⏱️</span> {challenge.duration} mins</div>
+                    <div className="flex items-center">
+                      <span className="mr-1">⏱️</span>{' '}
+                      {formatChallengeDurationLabel(challenge.questionIds?.length ?? 1)}
+                      <span className="ml-1 text-gray-400">
+                        ({challenge.questionIds?.length ?? 0} questions)
+                      </span>
+                    </div>
                     <div className="flex items-center"><span className="mr-1">🔥</span> {challenge.rewardPoints} pts</div>
                   </div>
 

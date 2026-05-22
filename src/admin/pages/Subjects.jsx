@@ -28,10 +28,13 @@ const Subjects = () => {
     name: '',
     description: '',
     icon: '📚',
+    image: '',
     monthlyPrice: 0,
     threeMonthPrice: 0,
     isFree: false,
-    isActive: true
+    isActive: true,
+    metaTitle: '',
+    metaDescription: ''
   });
 
   // Toast & Confirm Modal states
@@ -140,17 +143,26 @@ const Subjects = () => {
   const handleOpenModal = (mode, subject = null) => {
     setModalMode(mode);
     if (mode === 'edit' && subject) {
-      setCurrentSubject({ ...subject, customId: subject.id });
+      setCurrentSubject({ 
+        ...subject, 
+        customId: subject.id,
+        image: subject.image || '',
+        metaTitle: subject.metaTitle || '',
+        metaDescription: subject.metaDescription || ''
+      });
     } else {
       setCurrentSubject({
         customId: '',
         name: '',
         description: '',
         icon: '📚',
+        image: '',
         monthlyPrice: 0,
         threeMonthPrice: 0,
         isFree: false,
-        isActive: true
+        isActive: true,
+        metaTitle: '',
+        metaDescription: ''
       });
     }
     setIsModalOpen(true);
@@ -251,11 +263,11 @@ const Subjects = () => {
         }
       ];
 
-      // Save each question to Firestore questions collection and collect their doc IDs
+      const { createQuestion } = await import('../services/questionService');
       const questionIds = [];
       for (const q of mockQuestions) {
-        const qRef = await addDoc(collection(db, 'questions'), q);
-        questionIds.push(qRef.id);
+        const created = await createQuestion(q);
+        questionIds.push(created.id);
       }
 
       // 2. Create the Sample Test in tests collection with isSample: true
@@ -485,6 +497,53 @@ const Subjects = () => {
                 />
               </div>
 
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Subject Image</label>
+                <div className="space-y-2">
+                  <div className="flex items-center space-x-3">
+                    <label className="px-3 py-1.5 bg-gray-55 hover:bg-gray-100 border border-gray-300 rounded-lg text-xs font-semibold text-gray-700 cursor-pointer transition">
+                      Upload File
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files[0];
+                          if (file) {
+                            const reader = new FileReader();
+                            reader.onloadend = () => {
+                              setCurrentSubject(prev => ({ ...prev, image: reader.result }));
+                            };
+                            reader.readAsDataURL(file);
+                          }
+                        }}
+                      />
+                    </label>
+                    <span className="text-xs text-gray-500">Or enter URL below</span>
+                  </div>
+                  <input
+                    type="text"
+                    value={currentSubject.image || ''}
+                    onChange={(e) => setCurrentSubject({...currentSubject, image: e.target.value})}
+                    className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-xs"
+                    placeholder="https://example.com/image.png or base64 data"
+                  />
+                  {currentSubject.image && (
+                    <div className="relative w-16 h-16 rounded-lg overflow-hidden border border-gray-200 mt-2 bg-gray-50 flex items-center justify-center">
+                      <img src={currentSubject.image} alt="Preview" className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => setCurrentSubject(prev => ({ ...prev, image: '' }))}
+                        className="absolute top-0 right-0 bg-red-650 text-white rounded-full p-0.5 text-[8px] hover:bg-red-700 font-bold"
+                        title="Remove image"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
               <div className="flex items-center space-x-2 py-2 border-t border-gray-100">
                 <input
                   type="checkbox"
@@ -523,6 +582,37 @@ const Subjects = () => {
                   </div>
                 </div>
               )}
+
+              <div className="border-t border-gray-150 pt-3">
+                <details className="group">
+                  <summary className="flex justify-between items-center font-semibold text-sm text-gray-700 cursor-pointer select-none">
+                    <span>SEO Metadata (Optional)</span>
+                    <span className="transition group-open:rotate-180 text-xs">▼</span>
+                  </summary>
+                  <div className="space-y-3 mt-3 animate-in fade-in duration-200">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-gray-650 mb-1">Meta Title</label>
+                      <input
+                        type="text"
+                        value={currentSubject.metaTitle || ''}
+                        onChange={(e) => setCurrentSubject({...currentSubject, metaTitle: e.target.value})}
+                        className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-xs"
+                        placeholder="e.g. Master Algebra with Free Mock Tests"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-gray-650 mb-1">Meta Description</label>
+                      <textarea
+                        value={currentSubject.metaDescription || ''}
+                        onChange={(e) => setCurrentSubject({...currentSubject, metaDescription: e.target.value})}
+                        className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-xs"
+                        rows="2"
+                        placeholder="Short summary describing the subject syllabus and tests"
+                      />
+                    </div>
+                  </div>
+                </details>
+              </div>
 
               <div className="flex justify-end space-x-3 pt-4 border-t border-gray-100">
                 <button

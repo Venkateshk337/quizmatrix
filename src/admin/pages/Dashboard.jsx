@@ -10,6 +10,7 @@ import { maintenanceService } from '../services/maintenanceService';
 import Card from '../../components/shared/Card';
 import Skeleton from '../../components/shared/Skeleton';
 import Button from '../../components/shared/Button';
+import Loader from '../components/Loader';
 import { 
   BookOpen, 
   HelpCircle, 
@@ -43,10 +44,14 @@ const Dashboard = () => {
         setLoading(true);
 
         const summary = await maintenanceService.getAnalyticsSummary();
-        
-        // Fetch challenges
-        const challenges = await getAllChallenges();
-        const activeChallengesList = challenges.filter(c => c.active);
+
+        let activeChallengeCount = 0;
+        try {
+          const challenges = await getAllChallenges();
+          activeChallengeCount = challenges.filter((c) => c.active).length;
+        } catch (challengeErr) {
+          console.warn('Challenges unavailable for dashboard stats:', challengeErr);
+        }
 
         if (summary.success) {
           const s = summary.data;
@@ -56,7 +61,7 @@ const Dashboard = () => {
             totalStudents: s.totalStudents || 0,
             activeSubscriptions: s.activeSubscriptions || 0,
             totalRevenue: s.totalRevenue || 0,
-            activeChallenges: activeChallengesList.length
+            activeChallenges: activeChallengeCount,
           });
         } else {
           toast.error('Unable to fetch platform statistics.');
@@ -75,10 +80,11 @@ const Dashboard = () => {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[40vh] space-y-4">
-        <div className="w-10 h-10 border-4 border-indigo-650 border-t-transparent rounded-full animate-spin"></div>
-        <p className="text-xs font-bold text-gray-500 dark:text-gray-400">Preparing dashboard analytics...</p>
-      </div>
+      <Loader
+        text="Loading admin dashboard"
+        hint="Aggregating platform statistics from the database."
+        steps={['Fetching user counts…', 'Calculating revenue…', 'Loading activity data…']}
+      />
     );
   }
 

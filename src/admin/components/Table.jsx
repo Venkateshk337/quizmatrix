@@ -1,37 +1,38 @@
 import React from 'react';
+import { adminTableCell, adminTableHead, adminTableRow, adminTableWrap } from '../styles/adminClasses';
 
 const Table = ({ columns, data, keyField = 'id', onRowClick }) => {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full">
-        <thead className="bg-gray-50 border-b border-gray-200">
+    <div className={adminTableWrap}>
+      <table className="w-full min-w-[640px]">
+        <thead className="bg-gray-50 dark:bg-gray-800/60 border-b border-gray-200 dark:border-gray-700">
           <tr>
             {columns.map((col, index) => (
-              <th
-                key={index}
-                className="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap"
-              >
+              <th key={index} className={adminTableHead}>
                 {col.header}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-gray-100">
+        <tbody className="divide-y divide-gray-100 dark:divide-gray-800 bg-white dark:bg-gray-900">
           {data.length === 0 ? (
             <tr>
-              <td colSpan={columns.length} className="px-6 py-12 text-center text-gray-500">
+              <td
+                colSpan={columns.length}
+                className={`${adminTableCell} text-center text-gray-500 dark:text-gray-400 py-12`}
+              >
                 No data available
               </td>
             </tr>
           ) : (
             data.map((row) => (
-              <tr 
-                key={row[keyField]} 
-                className={`hover:bg-gray-50 transition-colors ${onRowClick ? 'cursor-pointer' : ''}`}
+              <tr
+                key={row[keyField]}
+                className={`${adminTableRow} ${onRowClick ? 'cursor-pointer' : ''}`}
                 onClick={() => onRowClick && onRowClick(row)}
               >
                 {columns.map((col, index) => (
-                  <td key={index} className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
+                  <td key={index} className={`${adminTableCell} max-w-[200px] truncate sm:max-w-none sm:whitespace-nowrap`}>
                     {col.render ? col.render(row) : row[col.accessor]}
                   </td>
                 ))}

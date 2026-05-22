@@ -1,27 +1,30 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { db } from '../../firebase/config';
-import { doc, getDoc, documentId, query, collection, where, getDocs } from 'firebase/firestore';
-import { useAuth } from '../../context/AuthContext';
-import { useToast } from '../../context/ToastContext';
-import { submitTestResult } from '../services/resultService';
-import { getUserSubscription } from '../services/studentService';
-import Skeleton from '../../components/shared/Skeleton';
-import { logActivity } from '../../utils/auditLogger';
+import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
+import {
+    AlertCircle,
+    ChevronLeft,
+    ChevronRight,
+    Clock,
+    Flag,
+    HelpCircle,
+    Play,
+    Sparkles,
+    Target
+} from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import Button from '../../components/shared/Button';
 import Card from '../../components/shared/Card';
 import Modal from '../../components/shared/Modal';
-import { 
-  Clock, 
-  HelpCircle, 
-  Target, 
-  AlertCircle, 
-  Flag,
-  ChevronLeft,
-  ChevronRight,
-  Sparkles,
-  Play
-} from 'lucide-react';
+import Skeleton from '../../components/shared/Skeleton';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import { db } from '../../firebase/config';
+import { logActivity } from '../../utils/auditLogger';
+import { getQuestionPool, getQuestionsByIds, pickRandomFromPool } from '../../services/questionPoolService';
+import { orderQuestionsByIds } from '../../utils/questionShuffle';
+import { submitTestResult } from '../services/resultService';
+import { hasSubjectAccess } from '../../utils/authHelpers';
+import { getUserSubscriptions } from '../services/studentService';
 
 const TestPage = () => {
   const { testId } = useParams();
@@ -34,6 +37,7 @@ const TestPage = () => {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [showNavModal, setShowNavModal] = useState(false);
 
   // Exam States
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -80,9 +84,11 @@ const TestPage = () => {
     const handleFocusLoss = () => {
       setWindowBlurCount(prev => {
         const nextCount = prev + 1;
-        toast.warning(
-          `Focus alert: Please stay on the active assessment window to maintain testing integrity. (Violation ${nextCount})`
-        );
+        setTimeout(() => {
+          toast.warning(
+            `Focus alert: Please stay on the active assessment window to maintain testing integrity. (Violation ${nextCount})`
+          );
+        }, 0);
         return nextCount;
       });
     };
@@ -117,64 +123,54 @@ const TestPage = () => {
 
         const testData = testSnap.data();
 
-        // Subscription security check and free sample verification
+        // Subject access check and free sample verification
         const subjectRef = doc(db, 'subjects', testData.subject);
         const subjectSnap = await getDoc(subjectRef);
         const subjectData = subjectSnap.exists() ? subjectSnap.data() : null;
 
-        const isSubjectFree = subjectData?.isFree === true;
-        const sub = await getUserSubscription(currentUser?.uid);
-        const isUserSubscribed = currentUser?.email === 'peddu2004@gmail.com' || sub?.status === 'active';
+         const isSubjectFree = subjectData?.isFree === true;
+         const subs = await getUserSubscriptions(currentUser?.uid);
+         const subjectAccess = hasSubjectAccess(userData, subs, testData.subject, isSubjectFree);
 
-        // 1. Verify free trial limit first
-        if (!isUserSubscribed) {
-          const trialCount = userData?.trialTestsTaken || 0;
-          if (trialCount >= 3) {
-            toast.error('Free access completed. Upgrade to continue.');
-            navigate('/student/dashboard');
-            return;
-          }
-        }
-
-        if (!isSubjectFree && !isUserSubscribed) {
-          const testsQuery = query(
-            collection(db, 'tests'),
-            where('subject', '==', testData.subject)
-          );
-          const testsSnap = await getDocs(testsQuery);
-          const testsList = testsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-          
-          // Sort by creation date
-          testsList.sort((a, b) => {
-            const aTime = a.createdAt?.seconds || 0;
-            const bTime = b.createdAt?.seconds || 0;
-            return bTime - aTime;
-          });
-
-          const hasExplicitSample = testsList.some(t => t.isSample === true || t.testName?.toLowerCase().includes('sample'));
-          const isSampleTest = testData.isSample === true || testData.testName?.toLowerCase().includes('sample') || (!hasExplicitSample && testId === testsList[0]?.id);
-
-          if (!isSampleTest) {
-            toast.error('This mock paper is premium-locked. Please subscribe to unlock all assessments!');
-            navigate('/student/dashboard');
-            return;
-          }
-
-          // Verify that they have NOT already attempted any trial test for this subject
-          if (currentUser) {
-            const resultsQuery = query(
-              collection(db, 'results'),
-              where('userId', '==', currentUser.uid),
-              where('subjectId', '==', testData.subject)
-            );
-            const resultsSnap = await getDocs(resultsQuery);
-            if (!resultsSnap.empty) {
-              toast.error('You have already taken your free trial for this subject. Please subscribe to attempt more papers!');
-              navigate(`/student/subject/${testData.subject}/tests`);
-              return;
-            }
-          }
-        }
+         if (!subjectAccess) {
+           const testsQuery = query(
+             collection(db, 'tests'),
+             where('subject', '==', testData.subject)
+           );
+           const testsSnap = await getDocs(testsQuery);
+           const testsList = testsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+           
+           // Sort by creation date
+           testsList.sort((a, b) => {
+             const aTime = a.createdAt?.seconds || 0;
+             const bTime = b.createdAt?.seconds || 0;
+             return bTime - aTime;
+           });
+ 
+           const hasExplicitSample = testsList.some(t => t.isSample === true || t.testName?.toLowerCase().includes('sample'));
+           const isSampleTest = testData.isSample === true || testData.testName?.toLowerCase().includes('sample') || (!hasExplicitSample && testId === testsList[0]?.id);
+ 
+           if (!isSampleTest) {
+             toast.error('This mock paper requires full subject access. Unlock full access to continue.');
+             navigate(`/student/dashboard?unlock=${testData.subject}`);
+             return;
+           }
+ 
+           // Verify that they have NOT already attempted any trial test for this subject
+           if (currentUser) {
+             const resultsQuery = query(
+               collection(db, 'results'),
+               where('userId', '==', currentUser.uid),
+               where('subjectId', '==', testData.subject)
+             );
+             const resultsSnap = await getDocs(resultsQuery);
+             if (!resultsSnap.empty) {
+               toast.error('You have already taken your free trial for this subject. Unlock full access to attempt more papers!');
+               navigate(`/student/dashboard?unlock=${testData.subject}`);
+               return;
+             }
+           }
+         }
 
         setTest({ id: testSnap.id, ...testData });
         
@@ -204,14 +200,24 @@ const TestPage = () => {
         }
 
         const qIds = testData.questionIds || [];
+        let finalQuestions = [];
         if (qIds.length > 0) {
-          const qQuery = query(collection(db, 'questions'), where(documentId(), 'in', qIds.slice(0, 30)));
-          const qSnap = await getDocs(qQuery);
-          const qData = qSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-          setQuestions(qData);
+          finalQuestions = await getQuestionsByIds(testData.subject, qIds);
+          finalQuestions = orderQuestionsByIds(finalQuestions, qIds);
         } else {
-          setQuestions([]);
+          const pool = await getQuestionPool(testData.subject);
+          const diff = testData.difficulty || 'medium';
+          const diffKey = diff === 'mixed' ? 'mix' : diff;
+          const { pickRandomFromPool } = await import('../../services/questionPoolService');
+          const seed = testData.questionOrderSeed || `${testId}_${testData.subject}`;
+          finalQuestions = pickRandomFromPool(
+            pool,
+            diffKey,
+            testData.totalQuestions || 30,
+            seed
+          ) || [];
         }
+        setQuestions(finalQuestions);
 
       } catch (error) {
         console.error("Error loading test:", error);
@@ -284,7 +290,7 @@ const TestPage = () => {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [isTestStarted, submitting]);
 
-  // Keyboard Shortcuts for Premium testing accessibility
+  // Keyboard Shortcuts for secure testing accessibility
   useEffect(() => {
     const handleKeyDown = (e) => {
       // Ignore if test has not started, is submitting, or modal is active
@@ -368,16 +374,30 @@ const TestPage = () => {
     let wrongAnswersCount = 0;
     let skippedAnswersCount = 0;
 
+    const topicStats = {};
+
     questions.forEach(q => {
       const selected = selectedAnswers[q.id];
+      const topic = q.topic || 'General';
+      if (!topicStats[topic]) {
+        topicStats[topic] = { total: 0, correct: 0 };
+      }
+      topicStats[topic].total += 1;
+
       if (!selected) {
         skippedAnswersCount++;
       } else if (selected === q.answer) {
         correctAnswersCount++;
         score += (q.marks || 1);
+        topicStats[topic].correct += 1;
       } else {
         wrongAnswersCount++;
       }
+    });
+
+    const topicAccuracy = {};
+    Object.keys(topicStats).forEach(topic => {
+      topicAccuracy[topic] = (topicStats[topic].correct / topicStats[topic].total) * 100;
     });
 
     const totalQuestions = questions.length;
@@ -393,44 +413,47 @@ const TestPage = () => {
       totalQuestions,
       totalMarks: test.totalMarks || score,
       selectedAnswers: selectedAnswers,
-      // Flag so the 28-day rolling quota can count only user-generated custom tests
-      isCustomTest: test.isPersonalTrial === true,
-      // Store questionIds directly on the result so review works even if test is deleted
-      questionIds: test.questionIds || questions.map(q => q.id)
+      difficulty: test.difficulty || 'medium',
+      questionIds: test.questionIds || questions.map(q => q.id),
+      isCustomTest: !!test.isCustomTest,
+      isDemo: test?.isDemo === true,
+      isSample: test?.isSample === true,
+      topicAccuracy
     };
 
     try {
       // Clear auto-save data
       localStorage.removeItem(`testProgress_${testId}`);
-      // Ephemeral Demo Test handling — do not store admin-created Free Samples in DB
-      // (Personal custom tests MUST still be stored to enforce the 28-day quota limit)
-      if (test.isSample && !test.isPersonalTrial) {
+      const isDemoTest = test?.isDemo === true;
+      const isAdminSample = test?.isSample === true && !test?.isPersonalTrial && !test?.generatedByUid;
+
+      if (isAdminSample) {
         toast.success('Practice demo completed!');
-        navigate(`/student/result/demo`, { 
-          replace: true, 
-          state: { 
-            resultData: { ...scoreData, id: 'demo', testId: test.id, subjectId: test.subject }, 
-            testData: test, 
-            questions 
-          } 
+        navigate(`/student/result/demo`, {
+          replace: true,
+          state: {
+            resultData: { ...scoreData, id: 'demo', testId: test.id, subjectId: test.subject },
+            testData: test,
+            questions
+          }
         });
         return;
       }
 
       const resultId = await submitTestResult(
-        currentUser.uid, 
-        test.id, 
-        test.subject, 
+        currentUser.uid,
+        test.id,
+        test.subject,
         scoreData
       );
-      
-      await logActivity('Test Submitted', { 
-        testId: test.id, 
-        testName: test.testName, 
+
+      await logActivity('Test Submitted', {
+        testId: test.id,
+        testName: test.testName,
         score: scoreData.score,
         accuracy: scoreData.accuracy
       });
-      
+
       toast.success('Assessment submitted successfully!');
       navigate(`/student/result/${resultId}`, { replace: true });
     } catch (error) {
@@ -536,148 +559,243 @@ const TestPage = () => {
   }
 
   // Active Exam Panel
+  if (isTestStarted && questions.length === 0) {
+    return (
+      <div className="max-w-3xl mx-auto py-12 px-4">
+        <Card className="p-8 text-center border border-gray-200 dark:border-gray-800">
+          <p className="text-base font-bold text-gray-900 dark:text-white">Unable to load questions for this assessment.</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">Please refresh the page or return to the dashboard and try again.</p>
+          <div className="mt-6 flex justify-center gap-3">
+            <Button onClick={() => window.location.reload()} variant="outline">Reload</Button>
+            <Button onClick={() => navigate('/student/dashboard')} variant="primary">Back to Dashboard</Button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
   const currentQuestion = questions[currentIndex];
   const answeredCount = Object.keys(selectedAnswers).length;
 
   return (
-    <div className="max-w-3xl mx-auto min-h-[75vh]">
-      
-      {/* Left Column: Exam Layout */}
-      <div className="flex flex-col bg-white dark:bg-gray-900 rounded-3xl border border-gray-150 dark:border-gray-900/40 overflow-hidden shadow-xl shadow-indigo-50/10 dark:shadow-none">
-        
-        {/* Test Header */}
-        <div className="bg-gray-50 dark:bg-gray-800/40 px-6 py-4 border-b border-gray-150 dark:border-gray-900/40 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
-          <div className="min-w-0">
-            <h2 className="font-black text-gray-950 dark:text-white truncate text-base">{test.testName}</h2>
-            <div className="text-xs font-bold text-gray-500 mt-1">
-              Answered: <span className="text-green-600 dark:text-green-400 font-bold">{answeredCount}</span> | Not Answered: <span className="text-amber-600 dark:text-amber-500 font-bold">{questions.length - answeredCount}</span>
+    <div className="max-w-7xl mx-auto min-h-[75vh] px-4 sm:px-6 lg:px-8">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="flex flex-col bg-white dark:bg-gray-900 rounded-3xl border border-gray-150 dark:border-gray-900/40 overflow-hidden shadow-xl shadow-indigo-50/10 dark:shadow-none">
+          {/* Test Header */}
+          <div className="bg-gray-50 dark:bg-gray-800/40 px-6 py-4 border-b border-gray-150 dark:border-gray-900/40 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
+            <div className="min-w-0">
+              <h2 className="font-black text-gray-950 dark:text-white truncate text-base">{test.testName}</h2>
+              <div className="text-xs font-bold text-gray-500 mt-1">
+                Answered: <span className="text-green-600 dark:text-green-400 font-bold">{answeredCount}</span> | Not Answered: <span className="text-amber-600 dark:text-amber-500 font-bold">{questions.length - answeredCount}</span>
+              </div>
+            </div>
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 shrink-0">
+              {windowBlurCount > 0 && (
+                <div className="px-3 py-1.5 rounded-xl bg-red-50 dark:bg-red-950/20 text-red-700 dark:text-red-400 border border-red-100 dark:border-red-900/30 text-[10px] font-black uppercase tracking-wider flex items-center gap-1 animate-pulse shrink-0">
+                  ⚠️ Screen Exits: {windowBlurCount}
+                </div>
+              )}
+              <div className={`px-4.5 py-2.5 rounded-xl font-bold font-mono text-lg flex items-center gap-2 border ${
+                timeLeft < 60 
+                  ? 'bg-red-50 dark:bg-red-950/20 text-red-600 dark:text-red-400 border-red-100 dark:border-red-950/30 animate-pulse' 
+                  : 'bg-indigo-50 dark:bg-indigo-950/30 text-indigo-700 dark:text-indigo-400 border-indigo-100/40 dark:border-indigo-900/30'
+              }`}>
+                <Clock className="w-5 h-5 shrink-0" />
+                {formatTime(timeLeft)}
+              </div>
+              <Button
+                type="button"
+                onClick={() => setShowConfirmModal(true)}
+                disabled={submitting}
+                variant="gradient"
+              >
+                Submit
+              </Button>
             </div>
           </div>
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 shrink-0">
-            {windowBlurCount > 0 && (
-              <div className="px-3 py-1.5 rounded-xl bg-red-50 dark:bg-red-950/20 text-red-700 dark:text-red-400 border border-red-100 dark:border-red-900/30 text-[10px] font-black uppercase tracking-wider flex items-center gap-1 animate-pulse shrink-0">
-                ⚠️ Screen Exits: {windowBlurCount}
+
+          {/* Question Area */}
+          <div className="flex-1 p-6 md:p-8 lg:p-10 overflow-y-auto min-w-0">
+            <div className="flex flex-col gap-4 lg:gap-6 max-w-5xl mx-auto">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                <span className="text-xs font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">
+                  Question {currentIndex + 1} of {questions.length}
+                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="px-3 py-1 bg-gray-50 dark:bg-gray-800 text-xs font-bold text-gray-600 dark:text-gray-400 border border-gray-150 dark:border-gray-800/40 rounded-xl">
+                    Marks: {currentQuestion?.marks || 1}
+                  </span>
+                  <button
+                    onClick={() => toggleMarkQuestion(currentQuestion?.id)}
+                    className={`p-2 rounded-xl border transition-all ${
+                      markedQuestions[currentQuestion?.id]
+                        ? 'bg-amber-50 dark:bg-amber-950/20 border-amber-205 text-amber-600 dark:text-amber-400'
+                        : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-850 hover:bg-gray-50 text-gray-400'
+                    }`}
+                    title="Mark for Review"
+                  >
+                    <Flag className={`w-4 h-4 ${markedQuestions[currentQuestion?.id] ? 'fill-current' : ''}`} />
+                  </button>
+                </div>
               </div>
-            )}
-            <div className={`px-4.5 py-2.5 rounded-xl font-bold font-mono text-lg flex items-center gap-2 border ${
-              timeLeft < 60 
-                ? 'bg-red-50 dark:bg-red-950/20 text-red-600 dark:text-red-400 border-red-100 dark:border-red-950/30 animate-pulse' 
-                : 'bg-indigo-50 dark:bg-indigo-950/30 text-indigo-700 dark:text-indigo-400 border-indigo-100/40 dark:border-indigo-900/30'
-            }`}>
-              <Clock className="w-5 h-5 shrink-0" />
-              {formatTime(timeLeft)}
+
+              <section className="space-y-6">
+                <h3 className="text-lg md:text-xl font-bold text-gray-900 dark:text-white leading-relaxed tracking-tight">
+                  {currentQuestion?.question}
+                </h3>
+
+                <div className="space-y-4">
+                  {currentQuestion?.options.map((option, idx) => {
+                    const isSelected = selectedAnswers[currentQuestion.id] === option;
+                    return (
+                      <div
+                        key={idx}
+                        onClick={() => handleSelectOption(currentQuestion.id, option)}
+                        className={`p-4.5 rounded-2xl border-2 cursor-pointer transition-all flex items-start gap-4 ${
+                          isSelected 
+                            ? 'border-indigo-600 bg-indigo-50/60 dark:bg-indigo-950/20 text-indigo-900 dark:text-indigo-300' 
+                            : 'border-gray-200 dark:border-gray-800 hover:border-indigo-305 dark:hover:border-indigo-900/40 hover:bg-gray-50 dark:hover:bg-gray-850 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300'
+                        }`}
+                      >
+                        <div className={`w-5.5 h-5.5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                          isSelected ? 'border-indigo-650 bg-indigo-600 text-white' : 'border-gray-300 dark:border-gray-700'
+                        }`}>
+                          {isSelected && (
+                            <span className="w-2.5 h-2.5 rounded-full bg-white" />
+                          )}
+                        </div>
+                        <span className="text-sm font-semibold leading-relaxed break-words">
+                          {option}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {selectedAnswers[currentQuestion?.id] && (
+                  <div className="flex justify-end">
+                    <button 
+                      onClick={() => handleClearOption(currentQuestion.id)}
+                      className="text-xs font-bold text-red-500 hover:text-red-650 transition-colors uppercase tracking-wider"
+                    >
+                      Clear Answer Choice
+                    </button>
+                  </div>
+                )}
+              </section>
             </div>
-            
+          </div>
+
+          {/* Navigation Footer */}
+          <div className="px-6 py-4.5 bg-gray-50 dark:bg-gray-800/40 border-t border-gray-150 dark:border-gray-900/40 flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-4 md:sticky md:bottom-0 md:z-20">
             <Button
-              type="button"
-              onClick={() => setShowConfirmModal(true)}
-              disabled={submitting}
-              variant="gradient"
+              onClick={() => setCurrentIndex(prev => Math.max(0, prev - 1))}
+              disabled={currentIndex === 0}
+              variant="outline"
+              icon={<ChevronLeft className="w-4.5 h-4.5" />}
+              className="w-full sm:w-auto"
             >
-              Submit
+              Previous
             </Button>
+            {currentIndex === questions.length - 1 ? (
+              <Button
+                onClick={() => setShowConfirmModal(true)}
+                disabled={submitting}
+                variant="gradient"
+                icon={<Sparkles className="w-4.5 h-4.5" />}
+                className="w-full sm:w-auto"
+              >
+                Submit Assessment
+              </Button>
+            ) : (
+              <Button
+                onClick={() => setCurrentIndex(prev => Math.min(questions.length - 1, prev + 1))}
+                variant="primary"
+                icon={<ChevronRight className="w-4.5 h-4.5" />}
+                className="w-full sm:w-auto flex-row-reverse"
+              >
+                Next
+              </Button>
+            )}
           </div>
         </div>
 
-        {/* Question Area */}
-        <div className="flex-1 p-6 md:p-10 overflow-y-auto">
-          <div className="flex justify-between items-center mb-6">
-            <span className="text-xs font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">
-              Question {currentIndex + 1} of {questions.length}
-            </span>
-            <div className="flex items-center gap-3">
-              <span className="px-3 py-1 bg-gray-50 dark:bg-gray-800 text-xs font-bold text-gray-600 dark:text-gray-400 border border-gray-150 dark:border-gray-800/40 rounded-xl">
-                Marks: {currentQuestion?.marks || 1}
-              </span>
-              <button
-                onClick={() => toggleMarkQuestion(currentQuestion?.id)}
-                className={`p-2 rounded-xl border transition-all ${
-                  markedQuestions[currentQuestion?.id]
-                    ? 'bg-amber-50 dark:bg-amber-950/20 border-amber-205 text-amber-600 dark:text-amber-400'
-                    : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-850 hover:bg-gray-50 text-gray-400'
-                }`}
-                title="Mark for Review"
-              >
-                <Flag className={`w-4 h-4 ${markedQuestions[currentQuestion?.id] ? 'fill-current' : ''}`} />
-              </button>
+        {/* Question Navigation Panel (desktop) */}
+        <aside className="hidden lg:block border-l border-gray-150 dark:border-gray-900/40 bg-gray-50 dark:bg-gray-900/30 rounded-3xl overflow-hidden">
+          <div className="p-4">
+            <h4 className="text-sm font-black text-gray-700 dark:text-gray-200">Question Palette</h4>
+            <p className="text-xxs text-gray-500 dark:text-gray-400 mt-1">Tap any number to jump. Flagged and unanswered states shown.</p>
+
+            <div className="mt-4 grid grid-cols-6 gap-2">
+              {questions.map((q, idx) => {
+                const qid = q.id;
+                const isCurrent = currentIndex === idx;
+                const isAnswered = !!selectedAnswers[qid];
+                const isMarked = !!markedQuestions[qid];
+                return (
+                  <button
+                    key={qid}
+                    onClick={() => setCurrentIndex(idx)}
+                    title={`Go to Question ${idx + 1}`}
+                    className={`w-full h-10 rounded-lg text-xs font-bold flex items-center justify-center transition-all ${
+                      isCurrent ? 'bg-indigo-600 text-white border-indigo-700' : isAnswered ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : isMarked ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-white text-gray-700 border border-gray-150 dark:bg-gray-900 dark:text-gray-300'
+                    }`}
+                  >
+                    {idx + 1}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-4 space-y-2">
+              <div className="flex items-center gap-2 text-xs">
+                <span className="w-3 h-3 bg-emerald-100 rounded-sm border border-emerald-200" />
+                <span className="text-gray-600 dark:text-gray-400">Answered</span>
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <span className="w-3 h-3 bg-amber-100 rounded-sm border border-amber-200" />
+                <span className="text-gray-600 dark:text-gray-400">Marked</span>
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <span className="w-3 h-3 bg-white rounded-sm border border-gray-200" />
+                <span className="text-gray-600 dark:text-gray-400">Unanswered</span>
+              </div>
             </div>
           </div>
+        </aside>
+      </div>
 
-          <h3 className="text-lg md:text-xl font-bold text-gray-900 dark:text-white mb-8 leading-relaxed">
-            {currentQuestion?.question}
-          </h3>
+      {/* Mobile: Question Palette Modal Trigger & Modal */}
+      <div>
+        <button
+          onClick={() => setShowNavModal(true)}
+          className="md:hidden fixed right-4 bottom-24 z-50 bg-indigo-600 text-white p-3 rounded-full shadow-lg"
+          title="Open question palette"
+        >
+          ☰
+        </button>
 
-          <div className="space-y-4">
-            {currentQuestion?.options.map((option, idx) => {
-              const isSelected = selectedAnswers[currentQuestion.id] === option;
+        <Modal isOpen={showNavModal} onClose={() => setShowNavModal(false)} title="Question Palette" size="sm">
+          <div className="grid grid-cols-6 gap-2">
+            {questions.map((q, idx) => {
+              const qid = q.id;
+              const isCurrent = currentIndex === idx;
+              const isAnswered = !!selectedAnswers[qid];
+              const isMarked = !!markedQuestions[qid];
               return (
-                <div
-                  key={idx}
-                  onClick={() => handleSelectOption(currentQuestion.id, option)}
-                  className={`p-4.5 rounded-2xl border-2 cursor-pointer transition-all flex items-center ${
-                    isSelected 
-                      ? 'border-indigo-600 bg-indigo-50/60 dark:bg-indigo-950/20 text-indigo-900 dark:text-indigo-300' 
-                      : 'border-gray-200 dark:border-gray-800 hover:border-indigo-305 dark:hover:border-indigo-900/40 hover:bg-gray-50 dark:hover:bg-gray-850 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300'
+                <button
+                  key={qid}
+                  onClick={() => { setCurrentIndex(idx); setShowNavModal(false); }}
+                  className={`w-full h-10 rounded-lg text-xs font-bold flex items-center justify-center transition-all ${
+                    isCurrent ? 'bg-indigo-600 text-white' : isAnswered ? 'bg-emerald-50 text-emerald-800' : isMarked ? 'bg-amber-50 text-amber-800' : 'bg-white text-gray-700 border border-gray-150 dark:bg-gray-900 dark:text-gray-300'
                   }`}
                 >
-                  <div className={`w-5.5 h-5.5 rounded-full border-2 mr-4 flex items-center justify-center shrink-0 ${
-                    isSelected ? 'border-indigo-650 bg-indigo-600 text-white' : 'border-gray-300 dark:border-gray-700'
-                  }`}>
-                    {isSelected && (
-                      <span className="w-2.5 h-2.5 rounded-full bg-white" />
-                    )}
-                  </div>
-                  <span className="text-sm font-semibold leading-relaxed">
-                    {option}
-                  </span>
-                </div>
+                  {idx + 1}
+                </button>
               );
             })}
           </div>
-          
-          {selectedAnswers[currentQuestion?.id] && (
-            <div className="mt-6 flex justify-end">
-              <button 
-                onClick={() => handleClearOption(currentQuestion.id)}
-                className="text-xs font-bold text-red-500 hover:text-red-650 transition-colors uppercase tracking-wider"
-              >
-                Clear Answer Choice
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Navigation Footer */}
-        <div className="px-6 py-4.5 bg-gray-50 dark:bg-gray-800/40 border-t border-gray-150 dark:border-gray-900/40 flex justify-between items-center gap-4">
-          <Button
-            onClick={() => setCurrentIndex(prev => Math.max(0, prev - 1))}
-            disabled={currentIndex === 0}
-            variant="outline"
-            icon={<ChevronLeft className="w-4.5 h-4.5" />}
-          >
-            Previous
-          </Button>
-          
-          {currentIndex === questions.length - 1 ? (
-            <Button
-              onClick={() => setShowConfirmModal(true)}
-              disabled={submitting}
-              variant="gradient"
-              icon={<Sparkles className="w-4.5 h-4.5" />}
-            >
-              Submit Assessment
-            </Button>
-          ) : (
-            <Button
-              onClick={() => setCurrentIndex(prev => Math.min(questions.length - 1, prev + 1))}
-              variant="primary"
-              icon={<ChevronRight className="w-4.5 h-4.5" />}
-              className="flex-row-reverse"
-            >
-              Next
-            </Button>
-          )}
-        </div>
+        </Modal>
       </div>
 
       {/* Confirmation Submit Modal */}

@@ -1,40 +1,41 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import { getActiveSubjects } from '../../admin/services/subjectService';
-import { useAuth } from '../../context/AuthContext';
-import Button from '../../components/shared/Button';
-import Card from '../../components/shared/Card';
-import { 
-  BookOpen, 
-  Award, 
-  Zap, 
-  TrendingUp, 
-  ShieldCheck, 
-  CheckCircle, 
-  ChevronRight, 
-  Menu, 
-  X, 
-  Lock, 
-  Clock, 
-  Check, 
-  Sparkles,
-  ArrowRight,
-  HelpCircle,
-  GraduationCap,
-  Mail,
-  Shield,
-  Activity,
-  Laptop
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+    Activity,
+    ArrowRight,
+    Award,
+    BookOpen,
+    Check,
+    CheckCircle,
+    ChevronRight,
+    Clock,
+    GraduationCap,
+    HelpCircle,
+    Laptop,
+    Lock,
+    Mail,
+    Menu,
+    Shield,
+    Sparkles,
+    TrendingUp,
+    X,
+    Zap
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { getActiveSubjects } from '../../admin/services/subjectService';
+import Button from '../../components/shared/Button';
+import { useAuth } from '../../context/AuthContext';
+import { getUserSubscriptions } from '../services/studentService';
 
 const LandingPage = () => {
   const navigate = useNavigate();
-  const { currentUser, logout } = useAuth();
+  const { currentUser, logout, userData } = useAuth();
   const [subjects, setSubjects] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [userSubscriptions, setUserSubscriptions] = useState([]);
+  const [demoSubjects, setDemoSubjects] = useState(new Set());
 
   // Mock test question state for the interactive CSS illustration
   const [selectedMockOption, setSelectedMockOption] = useState(null);
@@ -54,6 +55,34 @@ const LandingPage = () => {
     };
     fetchSubjects();
   }, []);
+
+  // Fetch user subscriptions and demo attempts for quick access checks
+  useEffect(() => {
+    if (!currentUser) {
+      setUserSubscriptions([]);
+      setDemoSubjects(new Set());
+      return;
+    }
+
+    let mounted = true;
+    const loadUserState = async () => {
+      try {
+        const subs = await getUserSubscriptions(currentUser.uid);
+        if (!mounted) return;
+        setUserSubscriptions(subs || []);
+
+        const demoTaken = { ...(userData?.demoTaken || {}) };
+        Object.keys(userData?.demoUsed || {}).forEach((id) => { if (!demoTaken[id]) demoTaken[id] = true; });
+        const demoSet = new Set(Object.keys(demoTaken).filter((id) => demoTaken[id] === true));
+        setDemoSubjects(demoSet);
+      } catch (e) {
+        console.error('Error loading user subject state:', e);
+      }
+    };
+
+    loadUserState();
+    return () => { mounted = false; };
+  }, [currentUser, userData]);
 
   // Track page scroll to toggle sticky navbar classes
   useEffect(() => {
@@ -204,12 +233,7 @@ const LandingPage = () => {
             >
               Benefits
             </button>
-            <button 
-              onClick={() => scrollToSection('pricing')}
-              className="text-sm font-medium text-slate-600 hover:text-indigo-600 transition-colors"
-            >
-              Pricing
-            </button>
+
             <button 
               onClick={() => scrollToSection('about')}
               className="text-sm font-medium text-slate-600 hover:text-indigo-600 transition-colors"
@@ -296,12 +320,6 @@ const LandingPage = () => {
                   Benefits
                 </button>
                 <button
-                  onClick={() => scrollToSection('pricing')}
-                  className="block w-full text-left py-2 text-sm font-semibold text-slate-700 hover:text-indigo-600"
-                >
-                  Pricing
-                </button>
-                <button
                   onClick={() => scrollToSection('about')}
                   className="block w-full text-left py-2 text-sm font-semibold text-slate-700 hover:text-indigo-600"
                 >
@@ -342,7 +360,7 @@ const LandingPage = () => {
       </header>
 
       {/* 2. Professional Hero Section */}
-      <section className="relative pt-32 pb-20 md:pt-40 md:pb-28 lg:pb-36 overflow-hidden">
+      <section className="relative pt-20 pb-10 md:pt-28 md:pb-16 lg:pb-20 overflow-hidden">
         {/* Subtle decorative mesh background without huge neon bubbles */}
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(99,102,241,0.03),transparent_40%)] pointer-events-none" />
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-slate-200 to-transparent" />
@@ -507,7 +525,7 @@ const LandingPage = () => {
                     <button 
                       onClick={() => {
                         setSelectedMockOption(null);
-                        alert("Great! This is an interactive demo of our clean, premium testing interface.");
+                        alert("Great! This is an interactive demo of our clean testing interface.");
                       }}
                       className="px-4.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl flex items-center gap-1 shadow-sm transition-all"
                     >
@@ -525,10 +543,10 @@ const LandingPage = () => {
       </section>
 
       {/* 3. Feature Section Redesign */}
-      <section id="features" className="py-20 md:py-24 bg-white border-y border-slate-100">
+      <section id="features" className="py-14 md:py-16 bg-white border-y border-slate-100">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           
-          <div className="text-center max-w-3xl mx-auto mb-16 space-y-4">
+          <div className="text-center max-w-3xl mx-auto mb-10 space-y-3">
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
               Designed for Measurable Learning Outcomes
             </h2>
@@ -574,10 +592,10 @@ const LandingPage = () => {
       </section>
 
       {/* 4. Active Learning Paths (Subjects) */}
-      <section id="subjects" className="py-20 md:py-24 bg-slate-50">
+      <section id="subjects" className="py-14 md:py-16 bg-slate-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           
-          <div className="text-center max-w-3xl mx-auto mb-16 space-y-4">
+          <div className="text-center max-w-3xl mx-auto mb-10 space-y-3">
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
               Active Learning Paths
             </h2>
@@ -599,46 +617,53 @@ const LandingPage = () => {
               <p className="text-xs text-slate-400 mt-1">Subjects are currently being added. Check back shortly!</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-              {subjects.map((sub) => (
-                <div 
-                  key={sub.id}
-                  className="bg-white border border-slate-200/80 rounded-2xl p-6.5 flex flex-col justify-between shadow-sm hover:border-slate-300 transition-all"
-                >
-                  <div className="space-y-4">
-                    <div className="flex justify-between items-start">
-                      <div className="w-11 h-11 bg-indigo-50 dark:bg-indigo-950/20 rounded-xl flex items-center justify-center text-xl border border-indigo-100/40">
-                        {sub.icon || '📚'}
-                      </div>
-                      <span className={`px-2.5 py-0.5 text-[9px] font-bold rounded-full border ${
-                        sub.isFree 
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-100' 
-                          : 'bg-indigo-50 text-indigo-700 border-indigo-100'
-                      } uppercase tracking-wider`}>
-                        {sub.isFree ? 'Free Path' : 'Premium'}
-                      </span>
-                    </div>
-                    
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {subjects.map((sub) => {
+                const unlocked = sub.isFree || (userSubscriptions && userSubscriptions.some(s => s.subjectId === sub.id || s.subjectId === 'all'));
+                const demoUsed = demoSubjects && demoSubjects.has(sub.id);
+                return (
+                  <div key={sub.id} className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col justify-between min-h-[150px]">
                     <div>
-                      <h3 className="text-base font-bold text-slate-900 mb-1.5 leading-snug">{sub.name}</h3>
-                      <p className="text-xs text-slate-500 font-normal line-clamp-3 leading-relaxed">
-                        {sub.description || "Unlock focused, high-yield practice modules curated specifically for core syllabus mastery."}
-                      </p>
+                      <h3 className="text-base font-bold text-slate-900 mb-1 truncate">{sub.name}</h3>
+                      <p className="text-xs text-slate-500 leading-relaxed line-clamp-2">{sub.description || 'Practice and improve your skills.'}</p>
+                    </div>
+
+                    <div className="mt-4 flex items-center justify-between gap-3">
+                      <div className="text-xxs font-bold uppercase tracking-wider text-gray-500">
+                        {unlocked ? 'Unlocked' : 'Locked'}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {demoUsed ? (
+                          <button className="px-3 py-1.5 text-xs font-bold bg-gray-100 text-gray-600 rounded-lg" disabled>
+                            Demo Used
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => currentUser ? navigate(`/student/subject/${sub.id}/tests`) : navigate('/student/login')}
+                            className="px-3 py-1.5 text-xs font-bold bg-indigo-600 text-white rounded-lg"
+                          >
+                            Demo Test
+                          </button>
+                        )}
+
+                        {unlocked ? (
+                          <button className="px-3 py-1.5 text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-100 rounded-lg" disabled>
+                            Access Available
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => navigate(`/student/pricing?subject=${sub.id}`)}
+                            className="px-3 py-1.5 text-xs font-bold bg-white border border-slate-200 rounded-lg"
+                          >
+                            Unlock
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
-                  
-                  <div className="pt-6 mt-6 border-t border-slate-100">
-                    <Button 
-                      variant={sub.isFree ? "primary" : "secondary"} 
-                      fullWidth 
-                      onClick={() => navigate(currentUser ? '/student/dashboard' : '/register')} 
-                      className="font-semibold text-xs py-2"
-                    >
-                      {sub.isFree ? 'Enroll Free' : 'Unlock Path'}
-                    </Button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -646,10 +671,10 @@ const LandingPage = () => {
       </section>
 
       {/* 5. Trust Building Section */}
-      <section className="py-20 md:py-24 bg-white border-y border-slate-100">
+      <section className="py-14 md:py-16 bg-white border-y border-slate-100">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           
-          <div className="text-center max-w-3xl mx-auto mb-16 space-y-4">
+          <div className="text-center max-w-3xl mx-auto mb-10 space-y-3">
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
               Why Parents and Educators Trust QuizMatrix
             </h2>
@@ -675,117 +700,8 @@ const LandingPage = () => {
         </div>
       </section>
 
-      {/* 6. Subscription Preview Section */}
-      <section id="pricing" className="py-20 md:py-24 bg-slate-50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          
-          <div className="text-center max-w-3xl mx-auto mb-16 space-y-4">
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-              Simple, Affordable Pricing
-            </h2>
-            <p className="text-sm sm:text-base text-slate-500 leading-relaxed font-normal">
-              Access curated curricula immediately with no hidden setup fees. Change plans at any time.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 max-w-3xl mx-auto gap-8 items-stretch">
-            
-            {/* Free Plan */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-7 sm:p-9 flex flex-col justify-between shadow-sm relative">
-              <div className="space-y-6">
-                <div>
-                  <span className="text-xxs font-bold text-slate-400 uppercase tracking-widest">Baseline Path</span>
-                  <h3 className="text-lg font-bold text-slate-900 mt-1">Basic Plan</h3>
-                  <p className="text-xs text-slate-500 mt-1">Ideal for evaluating skills and testing core features</p>
-                </div>
-                
-                <div className="text-3xl font-extrabold text-slate-900">
-                  ₹0 <span className="text-xs text-slate-400 font-bold">/ month</span>
-                </div>
-                
-                <ul className="space-y-3.5 text-xs text-slate-600 font-medium">
-                  <li className="flex items-center gap-2.5">
-                    <CheckCircle className="w-4 h-4 text-emerald-555 shrink-0" />
-                    <span>Access all free subject diagnostic worksheets</span>
-                  </li>
-                  <li className="flex items-center gap-2.5">
-                    <CheckCircle className="w-4 h-4 text-emerald-555 shrink-0" />
-                    <span>Participate in baseline daily challenges</span>
-                  </li>
-                  <li className="flex items-center gap-2.5">
-                    <CheckCircle className="w-4 h-4 text-emerald-555 shrink-0" />
-                    <span>Standard dashboard scoring history</span>
-                  </li>
-                </ul>
-              </div>
-
-              <div className="pt-8">
-                <Button 
-                  variant="outline" 
-                  fullWidth 
-                  onClick={() => navigate(currentUser ? '/student/dashboard' : '/register')} 
-                  className="font-semibold text-xs py-2.5 border-slate-250 hover:bg-slate-50"
-                >
-                  {currentUser ? 'Go to Dashboard' : 'Sign Up Free'}
-                </Button>
-              </div>
-            </div>
-
-            {/* Premium Subjects */}
-            <div className="bg-white border-2 border-indigo-600 rounded-2xl p-7 sm:p-9 flex flex-col justify-between shadow-md relative overflow-hidden">
-              <div className="absolute top-0 right-0 bg-indigo-600 text-white font-bold text-[8px] px-3.5 py-1 uppercase tracking-widest shadow-sm rounded-bl-xl select-none">
-                Academic Master
-              </div>
-
-              <div className="space-y-6">
-                <div>
-                  <span className="text-xxs font-bold text-indigo-700 uppercase tracking-widest">Complete Syllabus</span>
-                  <h3 className="text-lg font-bold text-slate-900 mt-1">Premium Access</h3>
-                  <p className="text-xs text-slate-500 mt-1">Unlock absolute syllabus mastery and complete analytical guides</p>
-                </div>
-                
-                <div className="text-3xl font-extrabold text-slate-900">
-                  ₹199 <span className="text-xs text-slate-400 font-bold">/ subject / mo</span>
-                </div>
-                
-                <ul className="space-y-3.5 text-xs text-slate-600 font-medium">
-                  <li className="flex items-center gap-2.5">
-                    <CheckCircle className="w-4 h-4 text-indigo-600 shrink-0" />
-                    <span>Limitless attempts on all premium subject tests</span>
-                  </li>
-                  <li className="flex items-center gap-2.5">
-                    <CheckCircle className="w-4 h-4 text-indigo-600 shrink-0" />
-                    <span>Vetted expert solutions & logical chapter guides</span>
-                  </li>
-                  <li className="flex items-center gap-2.5">
-                    <CheckCircle className="w-4 h-4 text-indigo-600 shrink-0" />
-                    <span>Detailed skill averages & accuracy analytics</span>
-                  </li>
-                  <li className="flex items-center gap-2.5">
-                    <CheckCircle className="w-4 h-4 text-indigo-600 shrink-0" />
-                    <span>Streak retention & extra daily challenge tiers</span>
-                  </li>
-                </ul>
-              </div>
-
-              <div className="pt-8">
-                <Button 
-                  variant="primary" 
-                  fullWidth 
-                  onClick={() => navigate(currentUser ? '/student/dashboard' : '/register')} 
-                  className="font-semibold text-xs py-2.5 shadow-sm"
-                >
-                  {currentUser ? 'Manage Subscriptions' : 'Subscribe Premium'}
-                </Button>
-              </div>
-            </div>
-
-          </div>
-        </div>
-      </section>
-
       {/* 7. CTA / Ready Section */}
-      <section className="relative bg-slate-900 text-white py-16 md:py-20 text-center overflow-hidden">
+      <section className="relative bg-slate-900 text-white py-12 md:py-14 text-center overflow-hidden">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom,rgba(99,102,241,0.15),transparent_60%)] pointer-events-none" />
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5 relative z-10">
           <h2 className="text-2xl sm:text-4xl font-bold tracking-tight">Ready to Perfect Your Score?</h2>
@@ -806,7 +722,7 @@ const LandingPage = () => {
       </section>
 
       {/* 8. Footer Redesign */}
-      <footer id="about" className="bg-slate-950 text-slate-400 text-xs border-t border-slate-900/60 pt-16 pb-8 relative z-10">
+      <footer id="about" className="bg-slate-950 text-slate-400 text-xs border-t border-slate-900/60 pt-12 pb-6 relative z-10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
           
           <div className="grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-12">
@@ -847,11 +763,7 @@ const LandingPage = () => {
                     Benefits
                   </button>
                 </li>
-                <li>
-                  <button onClick={() => scrollToSection('pricing')} className="hover:text-white transition-colors text-left font-medium">
-                    Pricing
-                  </button>
-                </li>
+
               </ul>
             </div>
 
@@ -861,8 +773,8 @@ const LandingPage = () => {
               <ul className="space-y-2.5 text-slate-450">
                 <li className="flex items-center gap-2 font-medium">
                   <Mail className="w-4 h-4 text-indigo-500 shrink-0" />
-                  <a href="mailto:support@quizmatrix.com" className="hover:text-white transition-colors">
-                    support@quizmatrix.com
+                  <a href="mailto:peddu2004@gmail.com" className="hover:text-white transition-colors">
+                    peddu2004@gmail.com
                   </a>
                 </li>
                 <li className="text-[10px] font-normal leading-relaxed text-slate-500">

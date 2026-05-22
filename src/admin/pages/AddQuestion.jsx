@@ -117,12 +117,11 @@ const AddQuestion = () => {
         createdAt: new Date(),
       };
 
-      // Add to Firestore
+      const { createQuestion } = await import('../services/questionService');
       if (formData.customId.trim()) {
-        await setDoc(doc(db, 'questions', formData.customId.trim()), questionData);
-      } else {
-        await addDoc(collection(db, 'questions'), questionData);
+        questionData.id = formData.customId.trim();
       }
+      await createQuestion(questionData);
 
       // Show success message
       setSuccessMsg('Question added successfully!');
@@ -294,10 +293,10 @@ const AddQuestion = () => {
         }
 
         // 1. Query Firestore for all existing questions to build O(1) lookup Set of active questions
-        const questionsSnap = await getDocs(collection(db, 'questions'));
+        const { getAllQuestions } = await import('../services/questionService');
         const existingLookup = new Set();
-        questionsSnap.forEach((doc) => {
-          const qData = doc.data();
+        const allQs = await getAllQuestions();
+        allQs.forEach((qData) => {
           if (qData.subject && qData.question) {
             const lookupKey = `${qData.subject}_${normalizeText(qData.question)}`;
             existingLookup.add(lookupKey);
@@ -456,18 +455,9 @@ const AddQuestion = () => {
         createdAt: new Date(),
       }));
 
-      // Firestore batch operation (supports up to 500 operations per call)
-      const batchCount = Math.ceil(questionsToUpload.length / 450);
-      for (let batchIdx = 0; batchIdx < batchCount; batchIdx++) {
-        const batch = writeBatch(db);
-        const start = batchIdx * 450;
-        const end = Math.min(start + 450, questionsToUpload.length);
-
-        for (let i = start; i < end; i++) {
-          const newDocRef = doc(collection(db, 'questions'));
-          batch.set(newDocRef, questionsToUpload[i]);
-        }
-        await batch.commit();
+      const { createQuestion } = await import('../services/questionService');
+      for (const q of questionsToUpload) {
+        await createQuestion(q);
       }
 
       setSuccessMsg(`🎉 Successfully imported ${questionsToUpload.length} questions! (Skipped ${duplicateCount} repeating duplicate questions)`);

@@ -2,6 +2,30 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Design tokens used across admin/student UI (invalid without these) */
+@theme {
+  --color-gray-150: #eef1f5;
+  --color-gray-250: #e5e8ee;
+  --color-gray-450: #9aa3b2;
+  --color-gray-550: #6b7280;
+  --color-gray-650: #374151;
+  --color-gray-705: #2d3748;
+  --color-gray-850: #1a2234;
+  --color-indigo-155: #c7d2fe;
+  --color-indigo-650: #4f46e5;
+  --color-indigo-705: #4338ca;
+  --color-indigo-750: #3730a3;
+  --color-purple-650: #9333ea;
+  --color-red-650: #dc2626;
+  --color-red-750: #b91c1c;
+  --color-emerald-650: #059669;
+  --color-emerald-750: #047857;
+  --color-blue-650: #2563eb;
+  --color-amber-650: #d97706;
+  --text-xxs: 0.625rem;
+  --text-xxs--line-height: 0.875rem;
+}
+
 /* Custom base styles */
 body {
   margin: 0;
@@ -18,6 +42,13 @@ body {
 /* Smooth globally-applied transitions for interactive elements */
 a, button, select, input, textarea {
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Prevent form fields from overflowing narrow viewports */
+input,
+select,
+textarea {
+  max-width: 100%;
 }
 
 /* Premium Web Elements */

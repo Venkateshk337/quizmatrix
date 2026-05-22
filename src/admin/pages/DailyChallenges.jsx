@@ -10,6 +10,10 @@ import { getQuestionsBySubject, createQuestion } from '../services/questionServi
 import ToastNotification from '../components/ToastNotification';
 import ConfirmModal from '../components/ConfirmModal';
 import Loader from '../components/Loader';
+import {
+  formatChallengeDurationLabel,
+  getChallengeDurationSeconds,
+} from '../../utils/challengeDuration';
 
 const DailyChallenges = () => {
   const [challenges, setChallenges] = useState([]);
@@ -25,7 +29,7 @@ const DailyChallenges = () => {
     subject: '',
     title: '',
     description: '',
-    duration: 300, // seconds
+    duration: 60,
     rewardPoints: 50,
     startTime: new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16),
     endTime: new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000 + 86400000).toISOString().slice(0, 16),
@@ -72,7 +76,13 @@ const DailyChallenges = () => {
   }, []);
 
   const handleSubjectChange = async (subjectId) => {
-    setCurrentChallenge({ ...currentChallenge, subject: subjectId, questionIds: [] });
+    setCurrentChallenge({
+      ...currentChallenge,
+      subject: subjectId,
+      questionIds: [],
+      questionCount: 0,
+      duration: 60,
+    });
     if (subjectId) {
       try {
         const subjectQuestions = await getQuestionsBySubject(subjectId);
@@ -85,15 +95,21 @@ const DailyChallenges = () => {
     }
   };
 
+  const applyQuestionSelection = (questionIds) => {
+    setCurrentChallenge((prev) => ({
+      ...prev,
+      questionIds,
+      duration: getChallengeDurationSeconds(questionIds.length),
+      questionCount: questionIds.length,
+    }));
+  };
+
   const handleQuestionToggle = (questionId) => {
     const isSelected = currentChallenge.questionIds.includes(questionId);
-    let newIds = [];
-    if (isSelected) {
-      newIds = currentChallenge.questionIds.filter(id => id !== questionId);
-    } else {
-      newIds = [...currentChallenge.questionIds, questionId];
-    }
-    setCurrentChallenge({ ...currentChallenge, questionIds: newIds });
+    const newIds = isSelected
+      ? currentChallenge.questionIds.filter((id) => id !== questionId)
+      : [...currentChallenge.questionIds, questionId];
+    applyQuestionSelection(newIds);
   };
 
   const showToast = (message, type = 'success') => {
@@ -104,7 +120,13 @@ const DailyChallenges = () => {
   const handleOpenModal = async (mode, challenge = null) => {
     setModalMode(mode);
     if (mode === 'edit' && challenge) {
-      setCurrentChallenge(challenge);
+      const ids = challenge.questionIds || [];
+      setCurrentChallenge({
+        ...challenge,
+        questionIds: ids,
+        questionCount: ids.length,
+        duration: getChallengeDurationSeconds(ids.length),
+      });
       if (challenge.subject) {
         const subjectQuestions = await getQuestionsBySubject(challenge.subject);
         setQuestions(subjectQuestions);
@@ -114,7 +136,7 @@ const DailyChallenges = () => {
         subject: subjects.length > 0 ? subjects[0].id : '',
         title: '',
         description: '',
-        duration: 300,
+        duration: 60,
         rewardPoints: 50,
         startTime: new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16),
         endTime: new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000 + 86400000).toISOString().slice(0, 16),
@@ -142,11 +164,19 @@ const DailyChallenges = () => {
 
     try {
       setLoading(true);
+      const questionCount = currentChallenge.questionIds.length;
+      const payload = {
+        ...currentChallenge,
+        subjectId: currentChallenge.subject,
+        questionCount,
+        duration: getChallengeDurationSeconds(questionCount),
+      };
+
       if (modalMode === 'add') {
-        await createChallenge(currentChallenge);
+        await createChallenge(payload);
         showToast('Challenge created successfully');
       } else {
-        await updateChallenge(currentChallenge.id, currentChallenge);
+        await updateChallenge(currentChallenge.id, payload);
         showToast('Challenge updated successfully');
       }
       setIsModalOpen(false);
@@ -212,10 +242,7 @@ const DailyChallenges = () => {
       
       // Add to local state and select it
       setQuestions(prev => [createdQ, ...prev]);
-      setCurrentChallenge(prev => ({
-        ...prev,
-        questionIds: [...prev.questionIds, createdQ.id]
-      }));
+      applyQuestionSelection([...currentChallenge.questionIds, createdQ.id]);
       
       showToast('Question created and added to challenge!');
       setShowNewQuestionForm(false);
@@ -287,7 +314,15 @@ const DailyChallenges = () => {
                 <div className="grid grid-cols-2 gap-4 mt-auto mb-4">
                   <div className="bg-gray-50 p-2 rounded text-center">
                     <div className="text-xs text-gray-500 mb-1">Duration</div>
-                    <div className="font-semibold text-gray-800">{Math.floor(challenge.duration / 60)} mins</div>
+                    <div className="font-semibold text-gray-800">
+                      {formatChallengeDurationLabel(
+                        challenge.questionIds?.length ?? challenge.questionCount ?? Math.round((challenge.duration || 60) / 60)
+                      )}
+                      {' '}
+                      <span className="text-xs font-normal text-gray-500">
+                        ({(challenge.questionIds?.length ?? challenge.questionCount ?? '?')} Q)
+                      </span>
+                    </div>
                   </div>
                   <div className="bg-yellow-50 p-2 rounded text-center">
                     <div className="text-xs text-yellow-600 mb-1">Reward</div>
@@ -424,15 +459,15 @@ const DailyChallenges = () => {
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Duration (seconds) *</label>
-                    <input
-                      type="number"
-                      min="60"
-                      required
-                      value={currentChallenge.duration}
-                      onChange={(e) => setCurrentChallenge({...currentChallenge, duration: Number(e.target.value)})}
-                      className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                    />
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Time limit (auto)</label>
+                    <div className="w-full p-3 border border-indigo-200 bg-indigo-50 rounded-lg text-sm text-indigo-900">
+                      <span className="font-bold">
+                        {formatChallengeDurationLabel(currentChallenge.questionIds.length)}
+                      </span>
+                      <span className="block text-xs text-indigo-700 mt-1">
+                        1 question = 1 minute ({currentChallenge.questionIds.length} selected)
+                      </span>
+                    </div>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Reward Points *</label>
@@ -462,7 +497,10 @@ const DailyChallenges = () => {
 
                 <div className="border-t border-gray-200 pt-4 mt-4">
                   <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2 mb-3">
-                    <label className="block text-sm font-medium text-gray-700">Select Questions ({currentChallenge.questionIds.length} selected)</label>
+                    <label className="block text-sm font-medium text-gray-700">
+                      Select Questions ({currentChallenge.questionIds.length} selected —{' '}
+                      {formatChallengeDurationLabel(currentChallenge.questionIds.length)} total)
+                    </label>
                     <button
                       type="button"
                       onClick={() => setShowNewQuestionForm(!showNewQuestionForm)}

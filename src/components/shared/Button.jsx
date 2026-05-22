@@ -5,7 +5,7 @@ const Button = ({
   children,
   onClick,
   type = 'button',
-  variant = 'primary', // 'primary' | 'secondary' | 'outline' | 'ghost' | 'gradient' | 'danger'
+  variant = 'primary', // 'primary' | 'secondary' | 'outline' | 'ghost' | 'gradient' | 'danger' | 'light' | 'gold'
   size = 'md', // 'sm' | 'md' | 'lg'
   isLoading = false,
   disabled = false,
@@ -23,6 +23,8 @@ const Button = ({
     ghost: 'bg-transparent hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-400 focus:ring-gray-300',
     gradient: 'bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white shadow-lg shadow-indigo-100 dark:shadow-none focus:ring-indigo-500',
     danger: 'bg-red-600 hover:bg-red-700 text-white shadow-md shadow-red-200 dark:shadow-none focus:ring-red-500',
+    light: 'bg-white hover:bg-indigo-50 text-indigo-900 shadow-md border border-indigo-100/60 focus:ring-indigo-400',
+    gold: 'bg-gradient-to-r from-yellow-400 to-yellow-600 hover:from-yellow-500 hover:to-yellow-500 text-yellow-950 shadow-lg focus:ring-yellow-500',
   };
 
   const sizes = {

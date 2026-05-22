@@ -213,7 +213,16 @@ const Analytics = () => {
     };
   }, [isDark]);
 
-  if (loading) return <PageLoader label="Compiling Administrative Analytics..." />;
+  if (loading) {
+    return (
+      <PageLoader
+        compact
+        label="Compiling platform analytics"
+        hint="Processing revenue, accuracy, and activity charts across all subjects."
+        steps={['Loading payment data…', 'Building charts…', 'Finalizing report…']}
+      />
+    );
+  }
 
   return (
     <div className="space-y-8 max-w-5xl mx-auto px-2 sm:px-6">

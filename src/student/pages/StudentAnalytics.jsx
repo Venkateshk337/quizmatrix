@@ -1,47 +1,44 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { db } from '../../firebase/config';
-import { collection, query, where, getDocs } from 'firebase/firestore';
-import { useAuth } from '../../context/AuthContext';
-import { useNavigate } from 'react-router-dom';
-import { getActiveSubjects } from '../../admin/services/subjectService';
-import { Line, Bar, Doughnut } from 'react-chartjs-2';
 import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  BarElement,
-  ArcElement,
-  Title,
-  Tooltip,
-  Legend,
-  Filler
+    ArcElement,
+    BarElement,
+    CategoryScale,
+    Chart as ChartJS,
+    Filler,
+    Legend,
+    LinearScale,
+    LineElement,
+    PointElement,
+    Title,
+    Tooltip
 } from 'chart.js';
-import { motion, AnimatePresence } from 'framer-motion';
-import Card from '../../components/shared/Card';
-import Skeleton from '../../components/shared/Skeleton';
-import Button from '../../components/shared/Button';
+import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
-  TrendingUp,
-  BookOpen,
-  CheckCircle,
-  AlertCircle,
-  Clock,
-  Target,
-  Award,
-  ChevronRight,
-  BarChart3,
-  Inbox,
-  Search,
-  Zap,
-  HelpCircle,
-  Sparkles,
-  Trophy,
-  Activity,
-  ArrowUpRight,
-  RotateCcw
+    Activity,
+    AlertCircle,
+    Award,
+    BarChart3,
+    BookOpen,
+    CheckCircle,
+    ChevronRight,
+    Clock,
+    RotateCcw,
+    Search,
+    Sparkles,
+    Target,
+    TrendingUp,
+    Trophy,
+    Zap
 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Bar, Doughnut, Line } from 'react-chartjs-2';
+import { useNavigate } from 'react-router-dom';
+import Button from '../../components/shared/Button';
+import Card from '../../components/shared/Card';
+import PageLoader from '../../components/shared/PageLoader';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import { db } from '../../firebase/config';
 
 // Register all Chart.js components including ArcElement for Doughnut
 ChartJS.register(
@@ -60,9 +57,11 @@ ChartJS.register(
 const StudentAnalytics = () => {
   const { currentUser } = useAuth();
   const navigate = useNavigate();
+  const toast = useToast();
 
   // Loading and core states
   const [loading, setLoading] = useState(true);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [results, setResults] = useState([]);
   const [questions, setQuestions] = useState([]);
   const [subjects, setSubjects] = useState([]);
@@ -80,11 +79,10 @@ const StudentAnalytics = () => {
       setLoading(true);
       
       // 1. Fetch subjects, questions, student results, and global leaderboard in parallel
-      const [subjectsSnap, questionsSnap, resultsSnap, leaderboardSnap] = await Promise.all([
+      const [subjectsSnap, analyticsSnap, userAnalyticsSnap] = await Promise.all([
         getDocs(collection(db, 'subjects')),
-        getDocs(collection(db, 'questions')),
-        getDocs(query(collection(db, 'results'), where('userId', '==', currentUser.uid))),
-        getDocs(collection(db, 'leaderboard'))
+        getDoc(doc(db, 'analytics_cache', currentUser.uid)),
+        getDoc(doc(db, 'userAnalytics', currentUser.uid)),
       ]);
 
       const activeSubjects = subjectsSnap.docs
@@ -92,43 +90,20 @@ const StudentAnalytics = () => {
         .filter(s => s.isActive);
       setSubjects(activeSubjects);
 
-      const allQuestions = questionsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-      setQuestions(allQuestions);
+      setQuestions([]);
 
-      // Sort client-side by submittedAt ascending for timeline trends
-      const studentResults = resultsSnap.docs
-        .map(doc => ({ id: doc.id, ...doc.data() }))
-        .sort((a, b) => (a.submittedAt || '').localeCompare(b.submittedAt || ''));
-      setResults(studentResults);
+      const ua = userAnalyticsSnap.exists() ? userAnalyticsSnap.data() : {};
+      setResults([]);
 
-      // 2. Compute current overall student standing rank
-      const allLeaderboard = leaderboardSnap.docs.map(doc => doc.data());
-      // Aggregate overall rankings
-      const userScores = {};
-      allLeaderboard.forEach(entry => {
-        if (!entry.uid) return;
-        if (!userScores[entry.uid]) {
-          userScores[entry.uid] = { uid: entry.uid, score: 0, accuracySum: 0, count: 0, timeTaken: 0, timestamp: entry.timestamp };
-        }
-        const u = userScores[entry.uid];
-        u.score += entry.score || 0;
-        u.accuracySum += entry.accuracy || 0;
-        u.count += 1;
-        u.timeTaken += entry.timeTaken || 0;
-        if (entry.timestamp > u.timestamp) u.timestamp = entry.timestamp;
-      });
-
-      const sortedOverall = Object.values(userScores).sort((a, b) => {
-        if (b.score !== a.score) return b.score - a.score;
-        if (b.accuracySum/b.count !== a.accuracySum/a.count) return (b.accuracySum/b.count) - (a.accuracySum/a.count);
-        return a.timeTaken - b.timeTaken;
-      });
-
-      const myIdx = sortedOverall.findIndex(e => e.uid === currentUser.uid);
-      setLeaderboardRank(myIdx !== -1 ? myIdx + 1 : null);
+      if (analyticsSnap.exists()) {
+        setLeaderboardRank(analyticsSnap.data().latestRank || ua.nextRankTarget || null);
+      } else {
+        setLeaderboardRank(ua.nextRankTarget || null);
+      }
 
     } catch (error) {
-      console.error('Error fetching analytics data:', error);
+      const { handleError } = await import('../../utils/errorHandler');
+      handleError(error, toast, 'Failed to load analytics. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -481,7 +456,17 @@ const StudentAnalytics = () => {
   };
 
   if (loading) {
-    return <PageLoader label="Analyzing your learning diagnostics..." />;
+    return (
+      <PageLoader
+        label="Analyzing your learning progress"
+        hint="Crunching scores, topic accuracy, and recommendations. Large histories take a little longer."
+        steps={[
+          'Loading your test history…',
+          'Calculating topic accuracy…',
+          'Building recommendations…',
+        ]}
+      />
+    );
   }
 
   // ── Empty State Design ─────────────────────────────────────────────────────
@@ -521,18 +506,28 @@ const StudentAnalytics = () => {
           </p>
         </div>
 
-        <Button
-          onClick={fetchData}
-          variant="outline"
-          size="sm"
-          icon={<RotateCcw className="w-3.5 h-3.5" />}
-        >
-          Refresh Insights
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            onClick={fetchData}
+            variant="outline"
+            size="sm"
+            icon={<RotateCcw className="w-3.5 h-3.5" />}
+          >
+            Refresh Insights
+          </Button>
+
+          <Button
+            onClick={() => setShowAdvanced(prev => !prev)}
+            variant="outline"
+            size="sm"
+          >
+            {showAdvanced ? 'Simple View' : 'Show Advanced'}
+          </Button>
+        </div>
       </div>
 
       {/* ── Student Rank & Summary KPI Grid ─────────────────────────────────── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 w-full min-w-0">
         
         {/* Metric Card 1: Total Attempted */}
         <Card className="p-5 flex flex-col justify-between border-indigo-100/50 bg-indigo-50/15 dark:bg-indigo-950/5 dark:border-indigo-950/20 h-full">
@@ -571,7 +566,7 @@ const StudentAnalytics = () => {
             </div>
           </div>
           <div className="mt-4">
-            <div className="flex items-baseline gap-2">
+            <div className="flex items-baseline gap-2 flex-wrap min-w-0">
               <span className="text-2xl font-black text-gray-950 dark:text-white leading-none">{stats.peakScore}</span>
               <span className="text-xs text-gray-400 font-extrabold uppercase">Peak</span>
               <span className="text-lg font-bold text-gray-500 leading-none">/ {stats.lowestScore}</span>
@@ -637,9 +632,13 @@ const StudentAnalytics = () => {
               Track precision and scores over successive testing attempts to measure learning stability.
             </p>
           </div>
-          <div className="h-60">
-            {trendLineData && <Line data={trendLineData} options={chartOptions} />}
-          </div>
+          {showAdvanced ? (
+            <div className="h-60">
+              {trendLineData && <Line data={trendLineData} options={chartOptions} />}
+            </div>
+          ) : (
+            <div className="h-60 flex items-center justify-center text-sm text-gray-500">Compact view: enable 'Show Advanced' for charts.</div>
+          )}
         </Card>
 
         {/* Subject Average Bar Chart */}
@@ -656,9 +655,13 @@ const StudentAnalytics = () => {
               Analyze strengths across mathematics, science, reasoning, and other disciplines.
             </p>
           </div>
-          <div className="h-60">
-            {subjectBarData && <Bar data={subjectBarData} options={chartOptions} />}
-          </div>
+          {showAdvanced ? (
+            <div className="h-60">
+              {subjectBarData && <Bar data={subjectBarData} options={chartOptions} />}
+            </div>
+          ) : (
+            <div className="h-60 flex items-center justify-center text-sm text-gray-500">Compact view: enable 'Show Advanced' for subject breakdown.</div>
+          )}
         </Card>
 
       </div>

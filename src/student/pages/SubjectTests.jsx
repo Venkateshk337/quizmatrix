@@ -1,31 +1,33 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { getTestsBySubject } from '../../admin/services/testService';
-import { getActiveSubjects } from '../../admin/services/subjectService';
-import { getUserSubscription } from '../services/studentService';
-import { useAuth } from '../../context/AuthContext';
-import { useToast } from '../../context/ToastContext';
-import { db } from '../../firebase/config';
-import { collection, query, where, getDocs, addDoc, orderBy } from 'firebase/firestore';
 import { motion } from 'framer-motion';
+import {
+    AlertCircle,
+    ArrowLeft,
+    BookOpen,
+    CheckCircle2,
+    Clock,
+    HelpCircle,
+    Inbox,
+    Lock,
+    Search,
+    Sparkles,
+    Target
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { getActiveSubjects } from '../../admin/services/subjectService';
+import { getTestsBySubject } from '../../admin/services/testService';
 import Button from '../../components/shared/Button';
 import Card from '../../components/shared/Card';
+import PageLoader from '../../components/shared/PageLoader';
 import Skeleton from '../../components/shared/Skeleton';
-import { 
-  ArrowLeft, 
-  Search, 
-  Clock, 
-  HelpCircle, 
-  Target, 
-  Award,
-  Sparkles,
-  Inbox,
-  Lock,
-  Unlock,
-  CheckCircle2,
-  BookOpen,
-  RotateCcw
-} from 'lucide-react';
+import UnlockSubjectModal from '../../components/shared/UnlockSubjectModal';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import { callCloudFunction } from '../../services/apiClient';
+import { getUserAnalytics } from '../../services/userAnalyticsService';
+import { hasSubjectAccess as checkSubjectAccess } from '../../utils/authHelpers';
+import { getDemoAttemptForSubject, getUserSubscriptions } from '../services/studentService';
+
 
 const SubjectTests = () => {
   const { subjectId } = useParams();
@@ -41,7 +43,8 @@ const SubjectTests = () => {
   const [difficultyFilter, setDifficultyFilter] = useState('all');
 
   const [localUserData, setLocalUserData] = useState(userData);
-  const [globalSub, setGlobalSub] = useState(null);
+  const [subscriptions, setSubscriptions] = useState([]);
+  const [isUnlockModalOpen, setIsUnlockModalOpen] = useState(false);
 
   // Custom Test Builder states
   const [customNumQuestions, setCustomNumQuestions] = useState(10);
@@ -54,40 +57,31 @@ const SubjectTests = () => {
   // Results tracking state – maps testId -> { resultId, cleared }
   const [userResults, setUserResults] = useState({});
 
+  // Demo states
+  const [demoAttempt, setDemoAttempt] = useState(null);
+  const [loadingDemo, setLoadingDemo] = useState(true);
+  const [generatingDemo, setGeneratingDemo] = useState(false);
+  const [demoStartError, setDemoStartError] = useState(null);
+  const autoDemoStartedRef = useRef(false);
+
+  const subjectUnlocked = () => isSubscribed(subjectId) || subject?.isFree;
+  const isDemoEligible = () => (
+    !!currentUser
+    && !!subject
+    && !subjectUnlocked()
+    && !demoAttempt
+    && !loadingDemo
+  );
+
   const handleGenerateCustomTest = async () => {
     if (!currentUser) return;
 
-    const subjectUnlocked = isSubscribed(subjectId) || subject?.isFree;
-
-    // ── 28-Day Custom Test Quota Check ─────────────────────────────────────
-    if (subjectUnlocked) {
-      const TWENTY_EIGHT_DAYS_MS = 28 * 24 * 60 * 60 * 1000;
-      const windowStart = new Date(Date.now() - TWENTY_EIGHT_DAYS_MS).toISOString();
-      const quotaQuery = query(
-        collection(db, 'results'),
-        where('userId', '==', currentUser.uid),
-        where('subjectId', '==', subjectId)
-      );
-      const quotaSnap = await getDocs(quotaQuery);
-      const recentCustomTests = quotaSnap.docs.filter(doc => {
-        const data = doc.data();
-        return data.isCustomTest === true && data.submittedAt >= windowStart;
-      });
-      if (recentCustomTests.length >= 15) {
-        toast.error('Monthly custom limit reached. You can generate up to 15 custom practice exams per 28-day period.');
-        return;
-      }
-    }
-    // ───────────────────────────────────────────────────────────────────────
-
-    // Strict Free Trial Limit Guard: If they haven't subscribed and already took their free trial
-    if (!subjectUnlocked && hasCompletedAnyTrial) {
-      toast.warning("Free trial limit reached. Please subscribe to unlock all assessments for this subject.");
+    if (!subjectUnlocked() && hasCompletedAnyTrial) {
+      toast.warning('Free trial limit reached. Please unlock full subject access to attempt more assessments.');
       return;
     }
 
-    // If unsubscribed and already generated their 1 custom trial test
-    if (!subjectUnlocked && personalTrialTest) {
+    if (!subjectUnlocked() && personalTrialTest) {
       toast.warning("An active trial test is already in progress. Please complete it to generate a new one.");
       return;
     }
@@ -95,94 +89,71 @@ const SubjectTests = () => {
     setGeneratingTrial(true);
 
     try {
-      // 1. Fetch questions for this subject
-      const qQuery = query(
-        collection(db, 'questions'),
-        where('subject', '==', subjectId)
-      );
-      const qSnap = await getDocs(qQuery);
-      
-      const allQuestions = [];
-      qSnap.forEach(docSnap => {
-        allQuestions.push({ id: docSnap.id, ...docSnap.data() });
-      });
+      const token = await currentUser.getIdToken();
+      const response = await callCloudFunction('generateTest', {
+        type: subjectUnlocked() ? 'custom' : 'trial',
+        subjectId,
+        difficulty: customDifficulty,
+        numQuestions: customNumQuestions,
+        subjectName: subject?.name,
+      }, token);
 
-      if (allQuestions.length === 0) {
-        toast.error('No questions are available in the question bank for this subject yet.');
-        setGeneratingTrial(false);
-        return;
-      }
+      const newCustomTest = response.test;
+      setTests((prev) => [newCustomTest, ...prev]);
+      setFilteredTests((prev) => [newCustomTest, ...prev]);
 
-      // 2. Filter questions by selected difficulty level
-      let filteredQs = allQuestions;
-      if (customDifficulty !== 'mix') {
-        filteredQs = allQuestions.filter(q => q.difficulty === customDifficulty);
-      }
-
-      // If we don't have enough matching questions, fall back to other difficulties
-      if (filteredQs.length < customNumQuestions) {
-        const remainingQs = allQuestions.filter(q => q.difficulty !== customDifficulty);
-        filteredQs = [...filteredQs, ...remainingQs];
-      }
-
-      if (filteredQs.length < customNumQuestions) {
-        toast.error(`Not enough questions in the database (found ${filteredQs.length}, need at least ${customNumQuestions}) to generate your custom test.`);
-        setGeneratingTrial(false);
-        return;
-      }
-
-      // 3. Randomly select questions
-      const selectedQs = [];
-      const tempQs = [...filteredQs];
-      for (let i = 0; i < customNumQuestions; i++) {
-        const randIndex = Math.floor(Math.random() * tempQs.length);
-        selectedQs.push(tempQs.splice(randIndex, 1)[0]);
-      }
-
-      const selectedQuestionIds = selectedQs.map(q => q.id);
-      const totalMarksSum = selectedQs.reduce((sum, q) => sum + (Number(q.marks) || 1), 0);
-
-      // 4. Create new Personal/Premium Custom mock test document
-      const customTestData = {
-        testName: subjectUnlocked 
-          ? `Custom Practice Paper (${customDifficulty.toUpperCase()} - ${customNumQuestions}Q)`
-          : `My Free Trial (${customDifficulty.toUpperCase()} - ${customNumQuestions}Q)`,
-        subject: subjectId,
-        duration: customNumQuestions, // 1 minute per question
-        difficulty: customDifficulty === 'mix' ? 'medium' : customDifficulty,
-        questionIds: selectedQuestionIds,
-        totalMarks: totalMarksSum,
-        totalQuestions: customNumQuestions,
-        isSample: true, // Mark isSample: true so it's always takeable if they have access
-        isPersonalTrial: !subjectUnlocked, // Mapped as trial if unsubscribed
-        generatedByEmail: currentUser.email,
-        generatedByUid: currentUser.uid,
-        createdAt: new Date()
-      };
-
-      const docRef = await addDoc(collection(db, 'tests'), customTestData);
-      const newCustomTest = { id: docRef.id, ...customTestData };
-
-      // 5. Update local state list
-      setTests(prev => [newCustomTest, ...prev]);
-      setFilteredTests(prev => [newCustomTest, ...prev]);
-      
-      if (!subjectUnlocked) {
+      if (!subjectUnlocked()) {
         setPersonalTrialTest(newCustomTest);
       }
 
-      toast.success(subjectUnlocked 
-        ? 'Your custom practice paper is ready! Redirecting to test...' 
+      toast.success(subjectUnlocked()
+        ? 'Your custom practice paper is ready! Redirecting to test...'
         : 'Your custom trial test is generated! Redirecting to test...'
       );
-      navigate(`/student/test/${docRef.id}`);
+      navigate(`/student/test/${response.testId}`);
     } catch (err) {
       console.error(err);
-      toast.error('Failed to generate custom test.');
+      toast.error(err.message || 'Failed to generate custom test.');
     } finally {
       setGeneratingTrial(false);
     }
   };
+
+  const handleStartDemo = async () => {
+    if (!currentUser || !subjectId) return;
+
+    if (subjectUnlocked()) {
+      toast.error('You already have access to this subject. Start full tests instead.');
+      return;
+    }
+
+    if (demoAttempt) {
+      toast.warning('You have already used your free demo for this subject. Unlock full access to continue.');
+      return;
+    }
+
+    setGeneratingDemo(true);
+    setDemoStartError(null);
+
+    try {
+      const token = await currentUser.getIdToken();
+      const response = await callCloudFunction('generateTest', {
+        type: 'demo',
+        subjectId,
+        subjectName: subject?.name,
+      }, token);
+
+      navigate(`/student/test/${response.testId}`, { replace: true });
+    } catch (err) {
+      console.error(err);
+      setDemoStartError(err.message || 'Failed to generate demo test. Please try again.');
+      toast.error(err.message || 'Failed to generate demo test. Please try again.');
+      autoDemoStartedRef.current = false;
+    } finally {
+      setGeneratingDemo(false);
+    }
+  };
+
 
   useEffect(() => {
     if (userData) {
@@ -191,12 +162,12 @@ const SubjectTests = () => {
   }, [userData]);
 
   const isSubscribed = (subId) => {
-    if (currentUser?.email === 'peddu2004@gmail.com') return true;
-    return globalSub?.status === 'active';
+    const subMeta = subId === subjectId ? subject : null;
+    return checkSubjectAccess(localUserData || userData, subscriptions, subId, subMeta?.isFree);
   };
 
-  const handleSubscribe = async () => {
-    navigate('/student/pricing');
+  const handleSubscribe = () => {
+    setIsUnlockModalOpen(true);
   };
 
   useEffect(() => {
@@ -206,6 +177,13 @@ const SubjectTests = () => {
         const subjects = await getActiveSubjects();
         const currSubject = subjects.find(s => s.id === subjectId);
         setSubject(currSubject);
+        if (currSubject) {
+          document.title = currSubject.metaTitle || `${currSubject.name} Mock Tests - Practice Assessments`;
+          const metaDesc = document.querySelector('meta[name="description"]');
+          if (metaDesc) {
+            metaDesc.setAttribute('content', currSubject.metaDescription || `Practice mock tests and assessments for ${currSubject.name} to master the concepts.`);
+          }
+        }
 
         const testsData = await getTestsBySubject(subjectId);
         // Filter out personal-trial placeholder docs from main list
@@ -214,8 +192,22 @@ const SubjectTests = () => {
         setFilteredTests(adminTests);
 
         if (currentUser) {
-          const activeSub = await getUserSubscription(currentUser.uid);
-          setGlobalSub(activeSub);
+          setSubscriptions(await getUserSubscriptions(currentUser.uid, localUserData || userData));
+
+          setLoadingDemo(true);
+          try {
+            const attempt = await getDemoAttemptForSubject(
+              currentUser.uid,
+              subjectId,
+              localUserData || userData
+            );
+            setDemoAttempt(attempt);
+          } catch (demoErr) {
+            console.error('Error checking demo status:', demoErr);
+          } finally {
+            setLoadingDemo(false);
+          }
+
 
           // Find personal trial test (user generated)
           const trial = testsData.find(t =>
@@ -224,28 +216,13 @@ const SubjectTests = () => {
           );
           if (trial) setPersonalTrialTest(trial);
 
-          // Fetch all results for this user + subject
-          const resultsQuery = query(
-            collection(db, 'results'),
-            where('userId', '==', currentUser.uid),
-            where('subjectId', '==', subjectId)
-          );
-          const resultsSnap = await getDocs(resultsQuery);
-
-          // Build a map: testId → { resultId, cleared }
+          const analytics = await getUserAnalytics(currentUser.uid);
           const resultsMap = {};
-          resultsSnap.forEach(doc => {
-            const d = doc.data();
-            // Keep most recent result per test if multiple exist
-            if (!resultsMap[d.testId] || d.submittedAt > (resultsMap[d.testId]?.submittedAt || '')) {
-              resultsMap[d.testId] = { resultId: doc.id, cleared: !!d.cleared, submittedAt: d.submittedAt };
-            }
+          Object.entries(analytics?.recentAttempts || {}).forEach(([testId, resultId]) => {
+            resultsMap[testId] = { resultId, cleared: true };
           });
           setUserResults(resultsMap);
-
-          if (!resultsSnap.empty) {
-            setHasCompletedAnyTrial(true);
-          }
+          setHasCompletedAnyTrial((analytics?.testsAttempted || 0) > 0 || !!trial);
         }
       } catch (error) {
         console.error('Error fetching subject tests:', error);
@@ -268,19 +245,72 @@ const SubjectTests = () => {
     setFilteredTests(filtered);
   }, [searchTerm, difficultyFilter, tests]);
 
+  // Auto-start demo: one 10-question test per subject — skip listing/builder UI
+  useEffect(() => {
+    if (loading || loadingDemo || !subject || !currentUser || !subjectId) return;
+    if (!isDemoEligible() || autoDemoStartedRef.current || generatingDemo) return;
+
+    const sessionKey = `demo_auto_start_${currentUser.uid}_${subjectId}`;
+    if (sessionStorage.getItem(sessionKey)) return;
+
+    autoDemoStartedRef.current = true;
+    sessionStorage.setItem(sessionKey, '1');
+    handleStartDemo().catch(() => {
+      sessionStorage.removeItem(sessionKey);
+    });
+  }, [loading, loadingDemo, subject, demoAttempt, currentUser, subjectId, subscriptions]);
+
   const handleResetFilters = () => {
     setSearchTerm('');
     setDifficultyFilter('all');
   };
 
-  if (loading) {
+  const demoLoaderContent = useMemo(() => {
+    const subjectLabel = subject?.name ? `"${subject.name}"` : 'this subject';
+
+    if (generatingDemo) {
+      return {
+        label: 'Creating your free demo test',
+        hint: `10 questions for ${subjectLabel}: 3 easy, 4 medium, and 3 hard. Time limit: 10 minutes.`,
+        steps: [
+          'Loading questions from the bank…',
+          'Picking 3 easy, 4 medium, and 3 hard…',
+          'Saving your demo test…',
+          'Opening your test…',
+        ],
+      };
+    }
+    if (loadingDemo) {
+      return {
+        label: 'Checking demo availability',
+        hint: `You get one free 10-question demo per subject. Checking your status for ${subjectLabel}.`,
+        steps: [
+          'Verifying your account…',
+          'Checking if you already used this demo…',
+        ],
+      };
+    }
+    if (loading) {
+      return {
+        label: 'Loading subject details',
+        hint: `Setting up your free demo for ${subjectLabel}.`,
+        steps: ['Fetching subject information…'],
+      };
+    }
+    return {
+      label: 'Starting your free demo',
+      hint: '10 questions • 10 minutes • 3 easy, 4 medium, 3 hard',
+      steps: ['Preparing your personalised demo test…'],
+    };
+  }, [loading, loadingDemo, generatingDemo, subject?.name]);
+
+  if (loading || loadingDemo || generatingDemo || (isDemoEligible() && !demoStartError)) {
     return (
-      <div className="space-y-6">
-        <Skeleton variant="rect" height="h-28" />
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {[1, 2, 3].map(n => <Skeleton key={n} variant="rect" height="h-56" />)}
-        </div>
-      </div>
+      <PageLoader
+        label={demoLoaderContent.label}
+        hint={demoLoaderContent.hint}
+        steps={demoLoaderContent.steps}
+      />
     );
   }
 
@@ -294,6 +324,63 @@ const SubjectTests = () => {
             Return to Dashboard
           </Button>
         </Card>
+      </div>
+    );
+  }
+
+  if (demoStartError && !subjectUnlocked() && !demoAttempt) {
+    return (
+      <div className="text-center py-12">
+        <Card className="p-8 max-w-md mx-auto space-y-4">
+          <AlertCircle className="w-12 h-12 text-amber-500 mx-auto" />
+          <h2 className="text-xl font-bold text-gray-800 dark:text-white">Could not start demo</h2>
+          <p className="text-sm text-gray-500 dark:text-gray-400">{demoStartError}</p>
+          <Button onClick={() => {
+            autoDemoStartedRef.current = false;
+            if (currentUser && subjectId) {
+              sessionStorage.removeItem(`demo_auto_start_${currentUser.uid}_${subjectId}`);
+            }
+            handleStartDemo();
+          }} variant="primary" fullWidth>
+            Try Again
+          </Button>
+          <Button onClick={() => navigate('/student/dashboard')} variant="outline" fullWidth>
+            Back to Dashboard
+          </Button>
+        </Card>
+      </div>
+    );
+  }
+
+  // Demo already used for this subject — show unlock only (no builder / empty mock list)
+  if (!subjectUnlocked() && demoAttempt) {
+    return (
+      <div className="space-y-6">
+        <Card className="p-6 md:p-8">
+          <button
+            onClick={() => navigate('/student/dashboard')}
+            className="mb-4 p-2.5 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-500 border border-gray-100 dark:border-gray-800/40"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
+            <div className="space-y-2">
+              <h2 className="text-xl font-black text-gray-900 dark:text-white">Demo completed for {subject.name}</h2>
+              <p className="text-sm text-gray-500 dark:text-gray-400">
+                You have used your one free 10-question demo for this subject. Unlock full access for all mock papers and practice tools.
+              </p>
+            </div>
+            <Button onClick={handleSubscribe} variant="gradient" icon={<Sparkles className="w-4 h-4" />}>
+              Unlock Full Subject
+            </Button>
+          </div>
+        </Card>
+        <UnlockSubjectModal
+          isOpen={isUnlockModalOpen}
+          onClose={() => setIsUnlockModalOpen(false)}
+          subject={subject}
+          onSuccess={() => window.location.reload()}
+        />
       </div>
     );
   }
@@ -350,27 +437,8 @@ const SubjectTests = () => {
         </div>
       </Card>
 
-      {/* Custom Practice Test Builder Card */}
-      {!isSubscribed(subjectId) && !subject?.isFree && hasCompletedAnyTrial ? (
-        // Render a small friendly locked card or banner
-        <div className="relative overflow-hidden rounded-2xl border border-gray-150 bg-gray-50/50 p-6 md:p-8 flex items-center justify-between gap-6 dark:bg-gray-800/10">
-          <div className="space-y-1.5">
-            <h3 className="text-base font-black text-gray-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
-              Practice Exam Builder
-            </h3>
-            <p className="text-xs font-semibold text-gray-550 dark:text-gray-400 leading-relaxed">
-              Custom builder is locked. Subscribe to create custom practice tests tailored to your learning needs.
-            </p>
-          </div>
-          <Button
-            onClick={handleSubscribe}
-            variant="outline"
-            icon={<Lock className="w-3.5 h-3.5" />}
-          >
-            Unlock Exam Builder
-          </Button>
-        </div>
-      ) : (
+      {/* Custom Practice Test Builder — paid / free subjects only */}
+      {subjectUnlocked() && (
         <motion.div
           initial={{ opacity: 0, y: -20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -390,11 +458,6 @@ const SubjectTests = () => {
               </h2>
               <p className="text-xs font-semibold text-gray-550 dark:text-gray-400 max-w-2xl">
                 Design a custom practice session by adjusting question parameters. Monthly Practice Limit: You can generate up to 15 custom practice exams per 28-day period.
-                {!isSubscribed(subjectId) && !subject?.isFree && (
-                  <span className="text-indigo-650 dark:text-indigo-400 font-extrabold block mt-1">
-                    ⚠️ Free Trial: Exactly 1 custom generated practice test is allowed.
-                  </span>
-                )}
               </p>
             </div>
           </div>
@@ -469,30 +532,14 @@ const SubjectTests = () => {
           </div>
 
           <div className="flex justify-end gap-3 z-10 border-t border-gray-150/40 pt-4 mt-1">
-            {(!isSubscribed(subjectId) && !subject?.isFree && personalTrialTest) ? (
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                <div className="bg-emerald-50 text-emerald-800 border border-emerald-100 px-4 py-3 rounded-xl text-xs font-bold flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  Trial Active: {personalTrialTest.difficulty.toUpperCase()} ({personalTrialTest.totalQuestions} Questions)
-                </div>
-                <Button
-                  onClick={() => navigate(`/student/test/${personalTrialTest.id}`)}
-                  variant="success"
-                  icon={<Sparkles className="w-4 h-4" />}
-                >
-                  Resume Trial Paper
-                </Button>
-              </div>
-            ) : (
-              <Button
-                onClick={handleGenerateCustomTest}
-                isLoading={generatingTrial}
-                variant="primary"
-                icon={<Sparkles className="w-4.5 h-4.5 animate-pulse" />}
-              >
-                Generate Practice Exam
-              </Button>
-            )}
+            <Button
+              onClick={handleGenerateCustomTest}
+              isLoading={generatingTrial}
+              variant="primary"
+              icon={<Sparkles className="w-4.5 h-4.5 animate-pulse" />}
+            >
+              Generate Practice Exam
+            </Button>
           </div>
         </motion.div>
       )}
@@ -516,7 +563,8 @@ const SubjectTests = () => {
             const subjectUnlocked = isSubscribed(subjectId) || subject?.isFree;
             const hasExplicitSample = tests.some(t => t.isSample === true || t.testName?.toLowerCase().includes('sample'));
             const isSampleTest = test.isSample === true || test.testName?.toLowerCase().includes('sample') || (!hasExplicitSample && test.id === tests[0]?.id);
-            const testUnlocked = subjectUnlocked || (isSampleTest && !hasCompletedAnyTrial);
+            const freeSampleAvailable = !subjectUnlocked && !hasCompletedAnyTrial && !demoAttempt;
+            const testUnlocked = subjectUnlocked || (isSampleTest && freeSampleAvailable);
 
             // ── Prior Result Lookup ─────────────────────────────────────────
             const priorResult = userResults[test.id];
@@ -559,19 +607,19 @@ const SubjectTests = () => {
                           </span>
                         )}
                         {!subjectUnlocked && isSampleTest && !hasTaken && (
-                          hasCompletedAnyTrial ? (
-                            <span className="px-2 py-0.5 text-[10px] font-black uppercase rounded bg-red-50 dark:bg-red-950/20 text-red-650 dark:text-red-405 border border-red-150">
-                              🔒 Monthly Limit Reached
-                            </span>
-                          ) : (
+                          freeSampleAvailable ? (
                             <span className="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 border border-indigo-100/30 flex items-center gap-0.5 animate-pulse">
                               🎁 Sample Test
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 text-[10px] font-black uppercase rounded bg-red-50 dark:bg-red-950/20 text-red-650 dark:text-red-405 border border-red-150">
+                              🔒 Demo Limit Reached
                             </span>
                           )
                         )}
                         {!testUnlocked && !hasTaken && (
                           <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-gray-50 dark:bg-gray-850 text-gray-400 border border-gray-150 dark:border-gray-800 flex items-center gap-0.5">
-                            <Lock className="w-2.5 h-2.5" /> Premium
+                            <Lock className="w-2.5 h-2.5" /> Locked
                           </span>
                         )}
                       </div>
@@ -631,7 +679,7 @@ const SubjectTests = () => {
                       fullWidth
                       icon={<Lock className="w-3.5 h-3.5" />}
                     >
-                      {!subjectUnlocked && isSampleTest ? "Monthly Limit Reached — Unlock All" : "Subscribe to Unlock"}
+                      {!subjectUnlocked && isSampleTest ? 'Monthly Limit Reached — Unlock Full Access' : 'Unlock Full Access'}
                     </Button>
                   )}
                   {/* ─────────────────────────────────────────────────────── */}
@@ -641,6 +689,19 @@ const SubjectTests = () => {
           })}
         </motion.div>
       )}
+
+      {/* Unlock Subject Modal */}
+      <UnlockSubjectModal
+        isOpen={isUnlockModalOpen}
+        onClose={() => setIsUnlockModalOpen(false)}
+        subject={subject}
+        onSuccess={async () => {
+          if (currentUser) {
+            const activeSub = await getUserSubscriptions(currentUser.uid);
+            setSubscriptions(activeSub);
+          }
+        }}
+      />
 
     </div>
   );

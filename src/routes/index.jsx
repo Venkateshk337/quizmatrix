@@ -1,46 +1,44 @@
 // Main Routes Configuration
 // Defines all application routes with authentication protection
-import React from 'react';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { AuthProvider } from '../context/AuthContext';
 import ProtectedRoute from './ProtectedRoute';
 import StudentProtectedRoute from './StudentProtectedRoute';
 
 // Admin Imports
-import AdminLogin from '../admin/pages/AdminLogin';
 import AdminLayout from '../admin/layouts/AdminLayout';
-import Dashboard from '../admin/pages/Dashboard';
 import AddQuestion from '../admin/pages/AddQuestion';
-import ManageQuestions from '../admin/pages/ManageQuestions';
-import CreateTest from '../admin/pages/CreateTest';
-import ManageTests from '../admin/pages/ManageTests';
-import Students from '../admin/pages/Students';
-import Subscriptions from '../admin/pages/Subscriptions';
+import AdminLogin from '../admin/pages/AdminLogin';
 import Analytics from '../admin/pages/Analytics';
-import Subjects from '../admin/pages/Subjects';
-import Pricing from '../admin/pages/Pricing';
+import CreateTest from '../admin/pages/CreateTest';
 import DailyChallenges from '../admin/pages/DailyChallenges';
+import Dashboard from '../admin/pages/Dashboard';
 import Maintenance from '../admin/pages/Maintenance';
+import ManageQuestions from '../admin/pages/ManageQuestions';
+import ManageTests from '../admin/pages/ManageTests';
+import Pricing from '../admin/pages/Pricing';
+import Students from '../admin/pages/Students';
+import Subjects from '../admin/pages/Subjects';
+import Subscriptions from '../admin/pages/Subscriptions';
 
 // Student Imports
 import StudentLayout from '../student/layouts/StudentLayout';
+import Bookmarks from '../student/pages/Bookmarks';
+import Checkout from '../student/pages/Checkout';
+import DailyChallenge from '../student/pages/DailyChallenge';
+import ForgotPassword from '../student/pages/ForgotPassword';
 import LandingPage from '../student/pages/LandingPage';
+import Leaderboard from '../student/pages/Leaderboard';
+import PricingPage from '../student/pages/PricingPage';
+import ResultPage from '../student/pages/ResultPage';
+import StudentAnalytics from '../student/pages/StudentAnalytics';
+import StudentDashboard from '../student/pages/StudentDashboard';
 import StudentLogin from '../student/pages/StudentLogin';
 import StudentRegister from '../student/pages/StudentRegister';
-import ForgotPassword from '../student/pages/ForgotPassword';
-import StudentDashboard from '../student/pages/StudentDashboard';
 import SubjectTests from '../student/pages/SubjectTests';
 import TestPage from '../student/pages/TestPage';
-import ResultPage from '../student/pages/ResultPage';
-import Bookmarks from '../student/pages/Bookmarks';
-import DailyChallenge from '../student/pages/DailyChallenge';
-import Leaderboard from '../student/pages/Leaderboard';
-import StudentAnalytics from '../student/pages/StudentAnalytics';
-import VerifyEmail from '../student/pages/VerifyEmail';
 import Unauthorized from '../student/pages/Unauthorized';
-import PricingPage from '../student/pages/PricingPage';
-import Checkout from '../student/pages/Checkout';
-import SubscriptionDashboard from '../student/pages/SubscriptionDashboard';
+import VerifyEmail from '../student/pages/VerifyEmail';
 
 // Define routes
 const router = createBrowserRouter([
@@ -182,10 +180,6 @@ const router = createBrowserRouter([
       {
         path: 'checkout',
         element: <Checkout />,
-      },
-      {
-        path: 'subscription',
-        element: <SubscriptionDashboard />,
       },
       {
         index: true,

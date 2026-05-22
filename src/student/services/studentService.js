@@ -1,137 +1,117 @@
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../../firebase/config';
-import { 
-  doc, 
-  getDoc, 
-  updateDoc, 
-  collection, 
-  addDoc,
-  query,
-  where,
-  getDocs,
-  orderBy,
-  limit 
-} from 'firebase/firestore';
+import { getCached, setCached } from '../../utils/cache';
 
-export const getStudentData = async (uid) => {
+const profileCacheKey = (uid) => `userProfile_${uid}`;
+
+export const getStudentData = async (uid, cachedProfile = null) => {
   if (!uid) return null;
+  if (cachedProfile) return cachedProfile;
+
+  const cached = getCached(profileCacheKey(uid), 10 * 60 * 1000, 'session');
+  if (cached) return cached;
+
   const docRef = doc(db, 'users', uid);
   const docSnap = await getDoc(docRef);
   if (docSnap.exists()) {
-    return { id: docSnap.id, ...docSnap.data() };
+    const data = { id: docSnap.id, ...docSnap.data() };
+    setCached(profileCacheKey(uid), data, 'session');
+    return data;
   }
   return null;
 };
 
-/**
- * Gets the most recent active subscription for a user.
- */
-export const getUserSubscription = async (uid) => {
-  if (!uid) return null;
-  try {
-    const q = query(
-      collection(db, 'subscriptions'),
-      where('uid', '==', uid),
-      where('status', '==', 'active'),
-      orderBy('expiryDate', 'desc'),
-      limit(1)
-    );
-    const snap = await getDocs(q);
-    if (!snap.empty) {
-      return { id: snap.docs[0].id, ...snap.docs[0].data() };
+const isActiveSubscription = (subscription) => {
+  if (!subscription || subscription.status !== 'active') return false;
+  if (!subscription.expiryDate) return false;
+  return new Date(subscription.expiryDate) >= new Date();
+};
+
+/** Uses activeSubjects on user doc — no payment collection queries. */
+export const getUserSubscriptions = async (uid, userProfile = null) => {
+  if (!uid) return [];
+  const userData = userProfile || await getStudentData(uid);
+  if (!userData?.activeSubjects) return [];
+  return userData.activeSubjects
+    .filter(isActiveSubscription)
+    .sort((a, b) => new Date(b.expiryDate).getTime() - new Date(a.expiryDate).getTime());
+};
+
+export const isUserSubscribedForSubject = async (uid, subjectId, userProfile = null) => {
+  if (!uid || !subjectId) return false;
+
+  const accessSnap = await getDoc(doc(db, 'userAccess', `${uid}_${subjectId}`));
+  if (accessSnap.exists()) {
+    const access = accessSnap.data();
+    if (access.active === true && access.expiresAt && new Date(access.expiresAt) >= new Date()) {
+      return true;
     }
-    return null;
-  } catch (error) {
-    console.error('Error fetching subscription:', error);
-    return null;
   }
+
+  const subscriptions = await getUserSubscriptions(uid, userProfile);
+  return subscriptions.some(
+    (sub) => sub.subjectId === subjectId || sub.subjectId === 'all'
+  );
 };
 
-/**
- * Processes a mock payment checkout and securely provisions the subscription.
- */
-export const processSubscriptionPayment = async (uid, planId, planName, amount, paymentMethod) => {
-  if (!uid || !planId) throw new Error('Invalid parameters');
-  
-  try {
-    // 1. Calculate validity (30 days for monthly)
-    const now = new Date();
-    const expiry = new Date(now);
-    expiry.setDate(expiry.getDate() + 30); // 30 days validity
-
-    // 2. Create the immutable payment ledger record
-    const paymentData = {
-      uid,
-      planId,
-      amount,
-      paymentMethod,
-      paymentStatus: 'Success',
-      timestamp: now.toISOString(),
-      transactionId: 'TXN_' + Math.random().toString(36).substr(2, 9).toUpperCase()
-    };
-    const paymentRef = await addDoc(collection(db, 'payments'), paymentData);
-
-    // 3. Provision the Subscription Access
-    const subscriptionData = {
-      uid,
-      planId,
-      planName,
-      amountPaid: amount,
-      status: 'active',
-      startDate: now.toISOString(),
-      expiryDate: expiry.toISOString(),
-      paymentId: paymentRef.id
-    };
-    const subRef = await addDoc(collection(db, 'subscriptions'), subscriptionData);
-
-    return { success: true, subscriptionId: subRef.id, paymentId: paymentRef.id };
-  } catch (error) {
-    console.error('Error processing subscription payment:', error);
-    throw new Error('Payment processing failed');
-  }
+const getDemoTakenMap = (userData) => {
+  const demoTaken = { ...(userData?.demoTaken || {}) };
+  const legacy = userData?.demoUsed || {};
+  Object.keys(legacy).forEach((subjectId) => {
+    if (!demoTaken[subjectId]) demoTaken[subjectId] = true;
+  });
+  return demoTaken;
 };
 
-export const updateStreak = async (uid) => {
+export const hasDemoTakenForSubject = (userData, subjectId) => {
+  if (!userData || !subjectId) return false;
+  return getDemoTakenMap(userData)[subjectId] === true;
+};
+
+export const getDemoAttemptForSubject = async (uid, subjectId, userProfile = null) => {
+  if (!uid || !subjectId) return null;
+  const data = userProfile || await getStudentData(uid);
+  if (getDemoTakenMap(data)[subjectId]) {
+    return { demoCompleted: true, subjectId };
+  }
+  return null;
+};
+
+/** Streak stored in userAnalytics — max one write per day. */
+export const updateStreak = async (uid, analytics = null) => {
   if (!uid) return;
-  const docRef = doc(db, 'users', uid);
-  const docSnap = await getDoc(docRef);
-  
-  if (docSnap.exists()) {
-    const data = docSnap.data();
-    const lastActiveStr = data.lastActive;
-    const now = new Date();
-    const todayStr = now.toISOString().split('T')[0];
-    
-    let newStreak = data.streakCount || 0;
-    
-    if (lastActiveStr) {
-      const lastActiveDate = new Date(lastActiveStr);
-      const lastActiveDayStr = lastActiveDate.toISOString().split('T')[0];
-      
-      if (lastActiveDayStr !== todayStr) {
-        // Calculate difference in days
-        lastActiveDate.setHours(0,0,0,0);
-        const today = new Date(now);
-        today.setHours(0,0,0,0);
-        const diffTime = Math.abs(today - lastActiveDate);
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)); 
-        
-        if (diffDays === 1) {
-          // Consecutive day
-          newStreak += 1;
-        } else if (diffDays > 1) {
-          // Streak broken
-          newStreak = 1;
-        }
-      }
-    } else {
-      newStreak = 1; // First time active
-    }
-    
-    await updateDoc(docRef, {
-      streakCount: newStreak,
-      lastActive: now.toISOString()
-    });
-    
-    return newStreak;
+  const analyticsRef = doc(db, 'userAnalytics', uid);
+  let data = analytics || {};
+  if (!analytics) {
+    const analyticsSnap = await getDoc(analyticsRef);
+    data = analyticsSnap.exists() ? analyticsSnap.data() : {};
   }
+  const lastStreakDate = data.lastStreakDate;
+  const now = new Date();
+  const todayStr = now.toISOString().split('T')[0];
+
+  if (lastStreakDate === todayStr) return data.streakCount || 0;
+
+  let newStreak = data.streakCount || 0;
+  if (lastStreakDate) {
+    const last = new Date(lastStreakDate);
+    last.setHours(0, 0, 0, 0);
+    const today = new Date(now);
+    today.setHours(0, 0, 0, 0);
+    const diffDays = Math.round((today - last) / (1000 * 60 * 60 * 24));
+    if (diffDays === 1) newStreak += 1;
+    else if (diffDays > 1) newStreak = 1;
+  } else {
+    newStreak = 1;
+  }
+
+  await setDoc(analyticsRef, {
+    streakCount: newStreak,
+    lastStreakDate: todayStr,
+    updatedAt: now.toISOString(),
+  }, { merge: true });
+
+  return newStreak;
 };
+
+export const saveDemoAttempt = async () => null;

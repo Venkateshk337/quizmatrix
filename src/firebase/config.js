@@ -1,8 +1,13 @@
-// Firebase Configuration
-// Replace these values with your actual Firebase project credentials
-import { initializeApp } from 'firebase/app';
+import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import {
+  getFirestore,
+  initializeFirestore,
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from 'firebase/firestore';
+import { getFunctions } from 'firebase/functions';
 
 const firebaseConfig = {
   apiKey: "AIzaSyCMXHyNCiN5o1JvinpF74S26d9wpwFE75E",
@@ -14,16 +19,41 @@ const firebaseConfig = {
   measurementId: "G-ZQKMLGRXDN"
 };
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
+// Initialize Firebase (reuse app on Vite HMR reload)
+const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
 // Initialize Firebase Authentication
 const auth = getAuth(app);
 
-// Initialize Firestore Database
-const db = getFirestore(app);
+// Firestore: init once (HMR-safe); memory cache in dev, multi-tab persistence in prod
+const initFirestore = () => {
+  if (import.meta.hot?.data?.db) {
+    return import.meta.hot.data.db;
+  }
+  try {
+    const instance = import.meta.env.DEV
+      ? initializeFirestore(app, { localCache: memoryLocalCache() })
+      : initializeFirestore(app, {
+          localCache: persistentLocalCache({
+            tabManager: persistentMultipleTabManager(),
+          }),
+        });
+    if (import.meta.hot) {
+      import.meta.hot.data.db = instance;
+    }
+    return instance;
+  } catch {
+    return getFirestore(app);
+  }
+};
 
-// Export auth and db for use in other files
-export { auth, db };
+const db = initFirestore();
+
+// Initialize Firebase Cloud Functions
+const functions = getFunctions(app, 'us-central1');
+
+// Export auth, db, and functions for use in other files
+export { auth, db, functions };
+
 
 

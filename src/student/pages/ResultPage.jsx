@@ -1,40 +1,39 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate, Link, useLocation } from 'react-router-dom';
-import { db } from '../../firebase/config';
-import { doc, getDoc, updateDoc, collection, query, where, getDocs, documentId, deleteField } from 'firebase/firestore';
-import { Doughnut } from 'react-chartjs-2';
-import {
-  Chart as ChartJS,
-  ArcElement,
-  Tooltip,
-  Legend
-} from 'chart.js';
 import confetti from 'canvas-confetti';
+import {
+    ArcElement,
+    Chart as ChartJS,
+    Legend,
+    Tooltip
+} from 'chart.js';
+import { collection, doc, documentId, getDoc, getDocs, query, where } from 'firebase/firestore';
+import {
+    AlertCircle,
+    ArrowLeft,
+    Bookmark,
+    CheckCircle,
+    Clock,
+    HelpCircle,
+    RefreshCw,
+    Sparkles,
+    TrendingUp
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Doughnut } from 'react-chartjs-2';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import Button from '../../components/shared/Button';
+import Card from '../../components/shared/Card';
+import Skeleton from '../../components/shared/Skeleton';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import { db } from '../../firebase/config';
+import { getUserBookmarks, toggleBookmark } from '../services/bookmarkService';
+import { isUserSubscribedForSubject } from '../services/studentService';
 
 ChartJS.register(
   ArcElement,
   Tooltip,
   Legend
 );
-import { motion } from 'framer-motion';
-import Button from '../../components/shared/Button';
-import Card from '../../components/shared/Card';
-import Skeleton from '../../components/shared/Skeleton';
-import { useAuth } from '../../context/AuthContext';
-import { getUserBookmarks, toggleBookmark } from '../services/bookmarkService';
-import { 
-  Trophy, 
-  ArrowLeft, 
-  Clock, 
-  CheckCircle, 
-  AlertCircle, 
-  HelpCircle,
-  Award,
-  Sparkles,
-  RefreshCw,
-  TrendingUp,
-  Bookmark
-} from 'lucide-react';
 
 const ResultPage = () => {
   const { resultId } = useParams();
@@ -45,6 +44,7 @@ const ResultPage = () => {
   const [questions, setQuestions] = useState([]);
   const [loading, setLoading] = useState(true);
   const { currentUser } = useAuth();
+  const toast = useToast();
   const [bookmarks, setBookmarks] = useState({}); // { questionId: bookmarkId }
 
   useEffect(() => {
@@ -64,26 +64,32 @@ const ResultPage = () => {
       
       try {
         setLoading(true);
-        const resultDoc = await getDoc(doc(db, 'results', resultId));
-        if (resultDoc.exists()) {
-          let resData = resultDoc.data();
+        let resData = null;
 
+        // Attempt to load result from localStorage (used for recent submissions and demos)
+        const localResult = localStorage.getItem(`latest_result_${resultId}`);
+        if (localResult) {
+          resData = JSON.parse(localResult);
+        } else {
+          // Fallback to Firestore for legacy data
+          const resultDoc = await getDoc(doc(db, 'results', resultId));
+          if (resultDoc.exists()) {
+            resData = resultDoc.data();
+          }
+        }
+
+        if (resData) {
           // ── Lazy 15-day Data Retention Cleanup ──────────────────────────
           const FIFTEEN_DAYS_MS = 15 * 24 * 60 * 60 * 1000;
           const submittedAt = resData.submittedAt ? new Date(resData.submittedAt).getTime() : 0;
           const isExpired = Date.now() - submittedAt > FIFTEEN_DAYS_MS;
 
           if (isExpired && !resData.cleared) {
-            // Erase heavy answer payloads from Firestore to save DB space
-            await updateDoc(doc(db, 'results', resultId), {
-              selectedAnswers: deleteField(),
-              cleared: true
-            });
             resData = { ...resData, selectedAnswers: undefined, cleared: true };
           }
           // ────────────────────────────────────────────────────────────────
 
-          setResult({ id: resultDoc.id, ...resData });
+          setResult({ id: resultId, ...resData });
           
           if (resData.testId && !resData.cleared) {
             const testDoc = await getDoc(doc(db, 'tests', resData.testId));
@@ -96,14 +102,11 @@ const ResultPage = () => {
 
             // Fetch questions using questionIds stored on the result (fallback to testData if missing)
             const qIds = resData.questionIds || (testDoc.exists() ? testDoc.data().questionIds : []);
-            if (qIds && qIds.length > 0) {
-              const qQuery = query(
-                collection(db, 'questions'),
-                where(documentId(), 'in', qIds.slice(0, 30))
-              );
-              const qSnap = await getDocs(qQuery);
-              const questionsList = qSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-              const sortedQuestions = qIds.map(id => questionsList.find(q => q.id === id)).filter(Boolean);
+            const subjectForQs = resData.subjectId || (testDoc.exists() ? testDoc.data().subject : null);
+            if (qIds?.length > 0 && subjectForQs) {
+              const { getQuestionsByIds } = await import('../../services/questionPoolService');
+              const questionsList = await getQuestionsByIds(subjectForQs, qIds);
+              const sortedQuestions = qIds.map((id) => questionsList.find((q) => q.id === id)).filter(Boolean);
               setQuestions(sortedQuestions);
             }
           }
@@ -122,7 +125,8 @@ const ResultPage = () => {
           }
         }
       } catch (error) {
-        console.error('Error fetching result:', error);
+        const { handleError } = await import('../../utils/errorHandler');
+        handleError(error, toast, 'Failed to load result. Please try again.');
       } finally {
         setLoading(false);
       }
@@ -472,6 +476,28 @@ const ResultPage = () => {
           >
             Practice More Papers
           </Button>
+
+          {/* Retake logic: allow paid users to retake, prevent demo retakes */}
+          {result.isDemo ? (
+            <Button variant="outline" onClick={() => navigate(`/student/dashboard?unlock=${result.subjectId}`)}>
+              Demo Completed — Unlock to Retake
+            </Button>
+          ) : (
+            <Button
+              variant="gradient"
+              onClick={async () => {
+                if (!currentUser) return navigate('/student/login');
+                const hasAccess = await isUserSubscribedForSubject(currentUser.uid, result.subjectId);
+                if (!hasAccess) return navigate(`/student/dashboard?unlock=${result.subjectId}`);
+                // Allow immediate retake of the same test document
+                navigate(`/student/test/${result.testId || test?.id}`);
+              }}
+              icon={<RefreshCw className="w-4 h-4" />}
+            >
+              Retake Test
+            </Button>
+          )}
+
           <Button 
             variant="gradient"
             onClick={() => navigate('/student/analytics')}

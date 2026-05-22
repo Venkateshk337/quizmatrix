@@ -1,12 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import { motion } from 'framer-motion';
+import { ArrowLeft, CheckCircle2, CreditCard, Loader2, Lock, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import { ShieldCheck, CheckCircle2, Lock, Loader2, ArrowLeft, CreditCard } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
-import { useToast } from '../../context/ToastContext';
-import { processSubscriptionPayment } from '../services/studentService';
+import { getSubjectById } from '../../admin/services/subjectService';
+import { getSubjectPrice } from '../../services/pricingConfigService';
 import Button from '../../components/shared/Button';
 import Card from '../../components/shared/Card';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import { invalidateProfileOnLogin } from '../../services/accessService';
+import { startRazorpayCheckout } from '../../services/razorpayCheckout';
 
 const Checkout = () => {
   const location = useLocation();
@@ -17,55 +20,81 @@ const Checkout = () => {
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('card');
+  const [selectedSubject, setSelectedSubject] = useState(null);
+  const [subjectName, setSubjectName] = useState('Selected Subject');
+  const [selectedPlan, setSelectedPlan] = useState({ name: 'Monthly Access', price: 0 });
 
-  // Parse plan from query string
+  // Parse plan and subject from query string
   const queryParams = new URLSearchParams(location.search);
-  const planId = queryParams.get('plan') || 'basic';
-  
-  const planDetails = {
-    basic: { name: 'Basic Plan', price: 299 },
-    premium: { name: 'Premium Access', price: 599 }
-  };
+  const planId = queryParams.get('plan') || 'monthly';
+  const subjectId = queryParams.get('subject') || '';
 
-  const selectedPlan = planDetails[planId] || planDetails.basic;
-
-  // Protect route
+  // Protect route, load subject details and calculate dynamic price
   useEffect(() => {
     if (!currentUser) {
-      toast.error('Please log in to complete your subscription.');
+      toast.error('Please log in to complete your payment.');
       navigate('/login');
+      return;
     }
-  }, [currentUser, navigate, toast]);
+
+    const loadSubject = async () => {
+      if (!subjectId) return;
+      try {
+        const subject = await getSubjectById(subjectId);
+        setSelectedSubject(subject);
+        setSubjectName(subject?.name || 'Selected Subject');
+
+        const isThreeMonth = planId === 'three_month';
+        const price = await getSubjectPrice(subjectId, planId, subject, true);
+
+        setSelectedPlan({
+          name: isThreeMonth ? '3‑Month Access Plan' : 'Monthly Access Plan',
+          price: price
+        });
+      } catch (error) {
+        console.error('Failed to load selected subject:', error);
+      }
+    };
+
+    loadSubject();
+  }, [currentUser, navigate, toast, subjectId, planId]);
+
+  useEffect(() => {
+    document.title = "Secure Checkout - Complete Subscription Payment";
+    const metaDesc = document.querySelector('meta[name="description"]');
+    if (metaDesc) {
+      metaDesc.setAttribute('content', "Authorize your transaction using our secure payment portal to instantly unlock study guides, exam history, and mock tests.");
+    }
+  }, []);
 
   const handlePayment = async () => {
     if (!currentUser) return;
-    
+    if (!subjectId) {
+      toast.error('Please select a subject for payment.');
+      return;
+    }
+
     setLoading(true);
-    
-    // Simulate payment gateway delay (e.g. Razorpay/Stripe processing)
-    setTimeout(async () => {
-      try {
-        await processSubscriptionPayment(
-          currentUser.uid,
-          planId,
-          selectedPlan.name,
-          selectedPlan.price,
-          paymentMethod
-        );
-        
-        setSuccess(true);
-        toast.success('Payment successful! Subscription activated.');
-        
-        // Redirect to dashboard after a short delay
-        setTimeout(() => {
-          navigate('/student/subscription');
-        }, 2000);
-        
-      } catch (error) {
-        toast.error('Payment verification failed. Please try again.');
-        setLoading(false);
+    try {
+      await startRazorpayCheckout({
+        currentUser,
+        subjectId,
+        planId,
+        subjectName,
+        onStatus: () => {},
+      });
+      invalidateProfileOnLogin(currentUser.uid);
+      setSuccess(true);
+      toast.success('Payment verified. Access activated.');
+      setTimeout(() => {
+        navigate('/student/dashboard');
+      }, 2000);
+    } catch (error) {
+      if (error.message !== 'Payment cancelled.') {
+        toast.error(error.message || 'Payment verification failed. Please try again.');
       }
-    }, 2500); // 2.5s simulated delay
+      setLoading(false);
+    }
   };
 
   if (success) {
@@ -104,7 +133,7 @@ const Checkout = () => {
           
           <div>
             <h1 className="text-3xl font-black text-gray-900 dark:text-white tracking-tight">Secure Checkout</h1>
-            <p className="text-gray-500 dark:text-gray-400 mt-1">Complete your subscription payment below.</p>
+            <p className="text-gray-500 dark:text-gray-400 mt-1">Complete your payment below.</p>
           </div>
 
           <Card className="p-6 border-gray-200 dark:border-gray-800 shadow-sm">
@@ -129,7 +158,7 @@ const Checkout = () => {
             <div className="mt-6 p-4 bg-yellow-50 dark:bg-yellow-900/10 border border-yellow-200 dark:border-yellow-900/30 rounded-xl flex items-start gap-3">
               <Lock className="w-5 h-5 text-yellow-600 dark:text-yellow-500 shrink-0 mt-0.5" />
               <p className="text-xs font-medium text-yellow-800 dark:text-yellow-200 leading-relaxed">
-                This is a simulated gateway. No real charges will be made. Clicking 'Pay Securely' will instantly process a successful mock transaction and assign the subscription.
+                Payments are processed by Razorpay. Subject access is granted only after server-side signature verification.
               </p>
             </div>
           </Card>
@@ -143,9 +172,12 @@ const Checkout = () => {
             <div className="flex justify-between items-center mb-4">
               <div>
                 <p className="font-bold text-gray-900 dark:text-white">{selectedPlan.name}</p>
-                <p className="text-xs text-gray-500">Billed monthly</p>
+                <p className="text-xs text-gray-500 font-semibold">{planId === 'three_month' ? 'Billed every 3 months' : 'Billed monthly'}</p>
               </div>
               <p className="font-bold text-gray-900 dark:text-white">₹{selectedPlan.price}</p>
+            </div>
+            <div className="mb-4 p-4 rounded-2xl bg-gray-50 dark:bg-gray-900/60 border border-gray-200 dark:border-gray-800 text-sm text-gray-600 dark:text-gray-300">
+              Subscribed subject: <span className="font-bold text-gray-900 dark:text-white">{subjectName}</span>
             </div>
             
             <div className="border-t border-gray-100 dark:border-gray-800 py-4 mb-4">

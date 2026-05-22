@@ -36,7 +36,7 @@ const AdminLayout = () => {
   const menuItems = [
     { name: 'Dashboard', path: '/admin/dashboard', icon: <LayoutDashboard className="w-5 h-5" /> },
     { name: 'Subjects', path: '/admin/subjects', icon: <BookOpen className="w-5 h-5" /> },
-    { name: 'Pricing', path: '/admin/pricing', icon: <CreditCard className="w-5 h-5" /> },
+
     { name: 'Add Question', path: '/admin/add-question', icon: <PlusCircle className="w-5 h-5" /> },
     { name: 'Manage Questions', path: '/admin/manage-questions', icon: <HelpCircle className="w-5 h-5" /> },
     { name: 'Create Test', path: '/admin/create-test', icon: <FileSpreadsheet className="w-5 h-5" /> },
@@ -97,9 +97,9 @@ const AdminLayout = () => {
         className={`fixed inset-y-0 left-0 z-40 bg-white dark:bg-gray-900 border-r border-gray-150 dark:border-gray-900/40 lg:static flex flex-col justify-between shrink-0 overflow-hidden transform lg:transform-none ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
           } transition-transform lg:transition-none duration-300`}
       >
-        <div>
+        <div className="flex flex-col h-full">
           {/* Header */}
-          <div className="h-20 flex items-center justify-between px-6 border-b border-gray-150 dark:border-gray-900/40">
+          <div className="h-20 flex items-center justify-between px-6 border-b border-gray-150 dark:border-gray-900/40 shrink-0">
             {!collapsed && (
               <span className="text-xl font-black bg-gradient-to-r from-indigo-600 to-purple-650 bg-clip-text text-transparent flex items-center gap-2">
                 <span>🎓</span> AdminPanel
@@ -108,17 +108,7 @@ const AdminLayout = () => {
             {collapsed && (
               <span className="text-xl font-bold mx-auto text-indigo-600">🎓</span>
             )}
-
-            {/* Mobile Close Button */}
-            {!collapsed && (
-              <button
-                onClick={() => setSidebarOpen(false)}
-                className="lg:hidden p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            )}
-
+            
             {/* Collapse toggle (Laptops only) */}
             <button
               onClick={() => setCollapsed(!collapsed)}
@@ -129,7 +119,7 @@ const AdminLayout = () => {
           </div>
 
           {/* Navigation Links */}
-          <nav className="mt-6 px-3.5 space-y-1.5 max-h-[60vh] overflow-y-auto custom-scrollbar">
+          <nav className="mt-6 px-3.5 space-y-1.5 flex-1 overflow-y-auto custom-scrollbar">
             {menuItems.map((item) => {
               const active = isActive(item.path);
               return (
@@ -148,13 +138,13 @@ const AdminLayout = () => {
                   <div className={`${active ? 'text-white' : 'text-gray-400 group-hover:text-indigo-600 dark:group-hover:text-indigo-400'} transition-colors`}>
                     {item.icon}
                   </div>
-
+                  
                   {!collapsed && (
                     <span className="font-semibold text-sm ml-3.5 tracking-tight transition-opacity duration-200">
                       {item.name}
                     </span>
                   )}
-
+                  
                   {collapsed && (
                     <div className="absolute left-18 scale-0 group-hover:scale-100 opacity-0 group-hover:opacity-100 bg-gray-950 text-white text-xs font-bold py-1.5 px-3 rounded-lg shadow-lg pointer-events-none transition-all z-50 whitespace-nowrap">
                       {item.name}
@@ -166,8 +156,8 @@ const AdminLayout = () => {
           </nav>
         </div>
 
-        {/* User Info & Actions */}
-        <div className="p-4 border-t border-gray-150 dark:border-gray-900/40 space-y-3">
+        {/* User Info & Actions - Sticky at bottom */}
+        <div className="p-4 border-t border-gray-150 dark:border-gray-900/40 space-y-3 shrink-0 bg-white dark:bg-gray-900">
           {/* Theme Switch & Logout */}
           <div className="flex items-center justify-between gap-2">
             <button
@@ -209,8 +199,8 @@ const AdminLayout = () => {
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
 
         {/* Sticky Top Header */}
-        <header className="sticky top-0 z-30 w-full bg-white/70 dark:bg-gray-950/70 backdrop-blur-xl border-b border-gray-150 dark:border-gray-900/40">
-          <div className="h-20 flex items-center justify-between px-6">
+        <header className="sticky top-0 z-30 w-full bg-white/80 dark:bg-gray-950/80 backdrop-blur-xl border-b border-gray-200 dark:border-gray-800">
+          <div className="h-14 sm:h-16 md:h-20 flex items-center justify-between px-3 sm:px-4 md:px-6 gap-2 min-w-0">
 
             <div className="flex items-center gap-4">
               {/* Mobile menu trigger */}
@@ -222,9 +212,12 @@ const AdminLayout = () => {
               </button>
 
               {/* Breadcrumbs */}
-              <div className="hidden sm:block">
+              <div className="hidden sm:block min-w-0 truncate">
                 {getBreadcrumbs()}
               </div>
+              <p className="sm:hidden text-sm font-bold text-gray-800 dark:text-gray-200 truncate capitalize">
+                {location.pathname.split('/').filter(Boolean).pop()?.replace(/-/g, ' ') || 'Admin'}
+              </p>
             </div>
 
             {/* Quick stats / Date & Actions */}
@@ -260,8 +253,10 @@ const AdminLayout = () => {
         </header>
 
         {/* Content Viewport */}
-        <main className="flex-1 overflow-y-auto p-6 md:p-8">
-          <Outlet />
+        <main className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5 md:p-8">
+          <div className="max-w-[1600px] mx-auto w-full min-w-0">
+            <Outlet />
+          </div>
         </main>
       </div>
 

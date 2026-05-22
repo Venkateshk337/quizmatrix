@@ -3,17 +3,182 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // This rule allows anyone with your Firestore database reference to view, edit,
-    // and delete all data in your Firestore database. It is useful for getting
-    // started, but it is configured to expire after 30 days because it
-    // leaves your app open to attackers. At that time, all client
-    // requests to your Firestore database will be denied.
-    //
-    // Make sure to write security rules for your app before that time, or else
-    // all client requests to your Firestore database will be denied until you Update
-    // your rules
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    function demoTakenUnchanged() {
+      return !('demoTaken' in request.resource.data)
+        || (resource != null && request.resource.data.demoTaken == resource.data.demoTaken);
+    }
+
+    function lastActivitySyncUnchanged() {
+      return !('lastActivitySync' in request.resource.data)
+        || (resource != null && request.resource.data.lastActivitySync == resource.data.lastActivitySync);
+    }
+
+    function activeSubjectsUnchanged() {
+      return !('activeSubjects' in request.resource.data)
+        || (resource != null && request.resource.data.activeSubjects == resource.data.activeSubjects);
+    }
+
+    function roleUnchanged() {
+      return !('role' in request.resource.data)
+        || (resource != null && request.resource.data.role == resource.data.role);
+    }
+
+    function serverOnlyUserFieldsUnchanged() {
+      return demoTakenUnchanged()
+        && lastActivitySyncUnchanged()
+        && activeSubjectsUnchanged()
+        && roleUnchanged();
+    }
+
+    function preferencesOnlyUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['preferences']);
+    }
+
+    function analyticsStreakFieldsOnly() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(['streakCount', 'lastStreakDate', 'updatedAt']);
+    }
+
+    match /subjects/{subjectId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /adminConfig/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /users/{userId} {
+      function bootstrapAdminRole() {
+        return isOwner(userId)
+          && request.auth.token.email == 'peddu2004@gmail.com'
+          && resource != null
+          && resource.data.role == 'student'
+          && request.resource.data.role == 'admin'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role']);
+      }
+
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId)
+        && request.resource.data.role == 'student'
+        && (!('activeSubjects' in request.resource.data)
+          || request.resource.data.activeSubjects.size() == 0)
+        && !('demoTaken' in request.resource.data)
+        && !('lastActivitySync' in request.resource.data);
+      allow update: if isAdmin()
+        || bootstrapAdminRole()
+        || (isOwner(userId) && preferencesOnlyUpdate() && serverOnlyUserFieldsUnchanged());
+      allow delete: if isAdmin();
+    }
+
+    match /subscriptions/{docId} {
+      allow read: if isAdmin()
+        || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow write: if false;
+    }
+
+    match /payments/{docId} {
+      allow read: if isAdmin()
+        || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow write: if false;
+    }
+
+    match /tests/{testId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /dailyChallenges/{challengeId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /demos/{demoId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow write: if false;
+    }
+
+    match /results/{resultId} {
+      allow read: if isSignedIn()
+        && (resource.data.userId == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
+
+    match /leaderboard/{docId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /leaderboard_cache/{subjectId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /questionPools/{subjectId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /analytics_cache/{userId} {
+      allow read: if isOwner(userId);
+      allow write: if false;
+    }
+
+    match /userAnalytics/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId)
+        && request.resource.data.totalScore == 0
+        && request.resource.data.testsAttempted == 0
+        && request.resource.data.rewardPoints == 0;
+      allow update: if isOwner(userId) && analyticsStreakFieldsOnly();
+      allow delete: if isAdmin();
+    }
+
+    match /attempts/{attemptId} {
+      allow read: if isSignedIn()
+        && (resource.data.uid == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
+
+    match /userAccess/{accessId} {
+      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
+
+    match /bookmarks/{bookmarkId} {
+      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    match /adminAnalytics/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /analyticsSummary/{docId} {
+      allow read: if isAdmin();
+      allow write: if isAdmin();
+    }
+
     match /{document=**} {
-      allow read, write: if request.time < timestamp.date(2026, 6, 16);
+      allow read, write: if false;
     }
   }
 }

@@ -1,33 +1,13 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Outlet, Link, useNavigate, useLocation } from 'react-router-dom';
+import { Award, ChevronDown, Flame, Home, LogOut, Menu, Moon, Settings, Sun, User, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
-import {
-  Home,
-  Trophy,
-  Zap,
-  BarChart3,
-  LogOut,
-  Sun,
-  Moon,
-  User,
-  Flame,
-  Award,
-  BookOpen,
-  Bookmark,
-  Bell,
-  Settings,
-  CreditCard,
-  ChevronDown,
-  X,
-  ShieldCheck,
-  Check,
-  Menu
-} from 'lucide-react';
+import { loadUserSettings, saveUserSettings } from '../../services/userSettingsService';
 
 const StudentLayout = () => {
-  const { logout, userData } = useAuth();
+  const { currentUser, logout, userData } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
@@ -35,27 +15,50 @@ const StudentLayout = () => {
 
   // Navigation states
   const [profileOpen, setProfileOpen] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [pushNotifications, setPushNotifications] = useState(true);
+  const [weeklyStrategyEmail, setWeeklyStrategyEmail] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
 
   const profileRef = useRef(null);
-  const notificationRef = useRef(null);
 
-  // Close dropdowns on outside click
   useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (profileRef.current && !profileRef.current.contains(event.target)) {
-        setProfileOpen(false);
+    if (!settingsModalOpen || !currentUser?.uid) return;
+    const settings = loadUserSettings(currentUser.uid, userData?.preferences);
+    setPushNotifications(settings.pushNotifications);
+    setWeeklyStrategyEmail(settings.weeklyStrategyEmail);
+  }, [settingsModalOpen, currentUser?.uid, userData?.preferences]);
+
+  const handleSaveSettings = async () => {
+    if (!currentUser?.uid) {
+      toast.error('Please log in to save settings.');
+      return;
+    }
+
+    setSavingSettings(true);
+    try {
+      const result = await saveUserSettings(currentUser.uid, {
+        pushNotifications,
+        weeklyStrategyEmail,
+      });
+
+      if (result.persisted === 'local' && result.warning) {
+        toast.success('Settings saved on this device.');
+      } else {
+        toast.success('Settings saved successfully.');
       }
-      if (notificationRef.current && !notificationRef.current.contains(event.target)) {
-        setNotificationsOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+      setSettingsModalOpen(false);
+    } catch (err) {
+      console.error('Failed to save settings:', err);
+      toast.error('Could not save settings. Please try again.');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+
 
   const handleLogout = async () => {
     try {
@@ -68,10 +71,7 @@ const StudentLayout = () => {
   };
 
   const navItems = [
-    { name: 'Dashboard', path: '/student/dashboard', icon: <Home className="w-4 h-4" /> },
-    { name: 'Tests', path: '/student/dashboard', icon: <BookOpen className="w-4 h-4" /> },
-    { name: 'Leaderboard', path: '/student/leaderboard', icon: <Trophy className="w-4 h-4" /> },
-    { name: 'Analytics', path: '/student/analytics', icon: <BarChart3 className="w-4 h-4" /> },
+    { name: 'Home', path: '/student/dashboard', icon: <Home className="w-4 h-4" /> }
   ];
 
   const isActive = (path) => {
@@ -81,20 +81,9 @@ const StudentLayout = () => {
     return location.pathname.startsWith(path);
   };
 
-  // Mock Notifications
-  const [notifications, setNotifications] = useState([
-    { id: 1, title: 'Daily Challenge Ready', desc: 'Test your skills with today\'s calculus problem.', read: false, time: '2 hours ago' },
-    { id: 2, title: 'New Achievement!', desc: 'You unlocked the "Day 3 Streak" badge.', read: true, time: '1 day ago' },
-    { id: 3, title: 'Weekly Assessment Live', desc: 'Mock Test #4 is now available for premium members.', read: false, time: '3 days ago' },
-  ]);
-
-  const markAllRead = () => {
-    setNotifications(notifications.map(n => ({ ...n, read: true })));
-    toast.success('All notifications marked as read.');
-  };
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 text-gray-950 dark:text-gray-150 flex flex-col transition-colors duration-300">
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 text-gray-950 dark:text-gray-150 flex flex-col transition-colors duration-300 overflow-x-hidden">
       
       {/* Sticky Header Navbar */}
       <header className="bg-white/85 dark:bg-gray-950/85 backdrop-blur-xl border-b border-gray-200/60 dark:border-gray-900/40 sticky top-0 z-50 w-full shadow-sm">
@@ -165,59 +154,6 @@ const StudentLayout = () => {
               {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
-            {/* Notification Bell with Badge */}
-            <div className="relative" ref={notificationRef}>
-              <button
-                onClick={() => setNotificationsOpen(!notificationsOpen)}
-                className="p-2 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-900/40 transition-colors relative"
-                title="Notifications"
-              >
-                <Bell className="w-4 h-4" />
-                {notifications.some(n => !n.read) && (
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full ring-2 ring-white dark:ring-gray-950 animate-pulse" />
-                )}
-              </button>
-
-              {/* Notification Box */}
-              {notificationsOpen && (
-                <div className="absolute right-0 mt-2 w-80 bg-white dark:bg-gray-900 border border-gray-200/80 dark:border-gray-800 rounded-xl shadow-xl z-50 overflow-hidden py-1">
-                  <div className="px-4 py-2 border-b border-gray-100 dark:border-gray-800 flex justify-between items-center bg-gray-50/50 dark:bg-gray-900/50">
-                    <span className="text-xs font-bold text-gray-800 dark:text-white">Notifications</span>
-                    <button 
-                      onClick={markAllRead}
-                      className="text-xxs font-semibold text-indigo-650 hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-300"
-                    >
-                      Mark all read
-                    </button>
-                  </div>
-                  <div className="max-h-72 overflow-y-auto custom-scrollbar">
-                    {notifications.length === 0 ? (
-                      <div className="px-4 py-6 text-center text-xs text-gray-450">
-                        No new notifications.
-                      </div>
-                    ) : (
-                      notifications.map(n => (
-                        <div 
-                          key={n.id} 
-                          className={`px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-850/60 border-b border-gray-50 dark:border-gray-850 last:border-none transition-colors ${!n.read ? 'bg-indigo-50/20 dark:bg-indigo-950/10' : ''}`}
-                        >
-                          <div className="flex justify-between items-start gap-2">
-                            <span className={`text-xs font-bold ${!n.read ? 'text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400'}`}>
-                              {n.title}
-                            </span>
-                            <span className="text-xxs text-gray-400 dark:text-gray-500 whitespace-nowrap">{n.time}</span>
-                          </div>
-                          <p className="text-xxs text-gray-450 dark:text-gray-400 mt-0.5 leading-relaxed">
-                            {n.desc}
-                          </p>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
             {/* Profile Dropdown */}
             <div className="relative" ref={profileRef}>
               <button
@@ -254,15 +190,6 @@ const StudentLayout = () => {
                       <span>My Account</span>
                     </button>
                     
-                    <Link
-                      to="/student/subscription"
-                      onClick={() => setProfileOpen(false)}
-                      className="w-full flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-850 transition-colors"
-                    >
-                      <CreditCard className="w-3.5 h-3.5" />
-                      <span>Subscription</span>
-                    </Link>
-
                     <button
                       onClick={() => { setSettingsModalOpen(true); setProfileOpen(false); }}
                       className="w-full flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-850 transition-colors"
@@ -367,14 +294,6 @@ const StudentLayout = () => {
             <User className="w-4 h-4" />
             <span>My Account</span>
           </button>
-          <Link
-            to="/student/subscription"
-            onClick={() => setMobileMenuOpen(false)}
-            className="w-full flex items-center gap-3 py-3 px-4 rounded-xl text-sm font-semibold text-gray-600 dark:text-gray-450 hover:bg-gray-50 dark:hover:bg-gray-850 transition-colors"
-          >
-            <CreditCard className="w-4 h-4" />
-            <span>Subscription</span>
-          </Link>
           <button
             onClick={() => { setSettingsModalOpen(true); setMobileMenuOpen(false); }}
             className="w-full flex items-center gap-3 py-3 px-4 rounded-xl text-sm font-semibold text-gray-600 dark:text-gray-450 hover:bg-gray-50 dark:hover:bg-gray-850 transition-colors"
@@ -407,7 +326,7 @@ const StudentLayout = () => {
         </div>
       </div>
       {/* Main Responsive Viewport */}
-      <main className="flex-1 w-full max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
+      <main className="flex-1 w-full max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8 min-w-0 overflow-x-hidden">
         <Outlet />
       </main>
 
@@ -479,44 +398,53 @@ const StudentLayout = () => {
             </div>
 
             <div className="space-y-4">
-              <div className="flex justify-between items-center p-3 hover:bg-gray-50 dark:hover:bg-gray-850 rounded-xl transition-colors">
+              <label className="flex justify-between items-center p-3 hover:bg-gray-50 dark:hover:bg-gray-850 rounded-xl transition-colors cursor-pointer">
                 <div>
                   <h4 className="text-xs font-bold text-gray-800 dark:text-white">Push Notifications</h4>
                   <p className="text-[10px] text-gray-400 dark:text-gray-500 font-semibold mt-0.5">Receive reminders for daily challenges</p>
                 </div>
-                <div className="relative inline-flex items-center cursor-pointer">
-                  <input type="checkbox" className="sr-only peer" defaultChecked />
-                  <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all dark:border-gray-655 peer-checked:bg-indigo-600"></div>
-                </div>
-              </div>
+                <span className="relative inline-flex items-center shrink-0">
+                  <input
+                    type="checkbox"
+                    className="sr-only peer"
+                    checked={pushNotifications}
+                    onChange={(e) => setPushNotifications(e.target.checked)}
+                  />
+                  <span className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all dark:border-gray-655 peer-checked:bg-indigo-600" />
+                </span>
+              </label>
 
-              <div className="flex justify-between items-center p-3 hover:bg-gray-50 dark:hover:bg-gray-850 rounded-xl transition-colors">
+              <label className="flex justify-between items-center p-3 hover:bg-gray-50 dark:hover:bg-gray-850 rounded-xl transition-colors cursor-pointer">
                 <div>
                   <h4 className="text-xs font-bold text-gray-800 dark:text-white">Weekly Strategy Email</h4>
                   <p className="text-[10px] text-gray-400 dark:text-gray-500 font-semibold mt-0.5">Receive personalized assessment strategy tips</p>
                 </div>
-                <div className="relative inline-flex items-center cursor-pointer">
-                  <input type="checkbox" className="sr-only peer" />
-                  <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all dark:border-gray-655 peer-checked:bg-indigo-600"></div>
-                </div>
-              </div>
+                <span className="relative inline-flex items-center shrink-0">
+                  <input
+                    type="checkbox"
+                    className="sr-only peer"
+                    checked={weeklyStrategyEmail}
+                    onChange={(e) => setWeeklyStrategyEmail(e.target.checked)}
+                  />
+                  <span className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all dark:border-gray-655 peer-checked:bg-indigo-600" />
+                </span>
+              </label>
             </div>
 
             <div className="mt-6 flex justify-end gap-2">
               <button
                 onClick={() => setSettingsModalOpen(false)}
-                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-bold rounded-xl"
+                disabled={savingSettings}
+                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-bold rounded-xl disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
-                onClick={() => {
-                  toast.success('Settings saved successfully.');
-                  setSettingsModalOpen(false);
-                }}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-lg"
+                onClick={handleSaveSettings}
+                disabled={savingSettings}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-lg disabled:opacity-50"
               >
-                Save Settings
+                {savingSettings ? 'Saving...' : 'Save Settings'}
               </button>
             </div>
           </div>

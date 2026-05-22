@@ -1,12 +1,11 @@
-import React from 'react';
+import PageLoader from '../../components/shared/PageLoader';
 
-const Loader = ({ text = 'Preparing your dashboard...' }) => {
-  return (
-    <div className="p-12 flex flex-col items-center justify-center w-full h-full space-y-4">
-      <div className="animate-spin rounded-full h-10 w-10 border-4 border-indigo-650 border-t-transparent"></div>
-      <p className="text-xs font-bold text-gray-500 dark:text-gray-400">{text}</p>
-    </div>
-  );
-};
+const Loader = ({
+  text = 'Preparing your dashboard...',
+  hint = 'Fetching the latest data from the server.',
+  steps = null,
+}) => (
+  <PageLoader label={text} hint={hint} steps={steps} compact className="w-full" />
+);
 
 export default Loader;

@@ -1,5 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { getAllPricing, updatePricing } from '../services/pricingService';
+import {
+  getAllPricing,
+  getFullAccessPricing,
+  updateFullAccessPricing,
+  updatePricing,
+  rebuildPricingCache,
+} from '../services/pricingService';
 import ToastNotification from '../components/ToastNotification';
 import Loader from '../components/Loader';
 
@@ -14,20 +20,44 @@ const Pricing = () => {
     isFree: false,
     isActive: true
   });
+  const [fullAccessForm, setFullAccessForm] = useState({
+    monthlyPrice: 10,
+    threeMonthPrice: 25,
+    enabled: true,
+  });
+  const [savingFullAccess, setSavingFullAccess] = useState(false);
 
   useEffect(() => {
     fetchPricing();
+    rebuildPricingCache().catch(() => {});
   }, []);
 
   const fetchPricing = async () => {
     try {
       setLoading(true);
-      const data = await getAllPricing();
+      const [data, fullAccess] = await Promise.all([
+        getAllPricing(),
+        getFullAccessPricing(),
+      ]);
       setSubjects(data);
+      setFullAccessForm(fullAccess);
     } catch (error) {
       showToast('Failed to fetch pricing data', 'error');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSaveFullAccess = async () => {
+    try {
+      setSavingFullAccess(true);
+      await updateFullAccessPricing(fullAccessForm);
+      showToast('Full access pricing updated');
+      await rebuildPricingCache();
+    } catch {
+      showToast('Failed to update full access pricing', 'error');
+    } finally {
+      setSavingFullAccess(false);
     }
   };
 
@@ -83,6 +113,47 @@ const Pricing = () => {
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Pricing Management</h1>
           <p className="text-gray-600 mt-1">Manage subscription prices for all subjects</p>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-4">
+        <div>
+          <h2 className="text-lg font-bold text-gray-800">Full Access Bundle</h2>
+          <p className="text-sm text-gray-600 mt-1">
+            Price for &quot;Unlock Full Access&quot; — unlocks all active paid subjects for the selected period.
+            Set Maths to ₹10 individually below; set full-access monthly here (e.g. ₹10 while only Maths exists).
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-4 items-end">
+          <div>
+            <label className="text-xs font-semibold text-gray-600 block mb-1">Monthly (₹)</label>
+            <input
+              type="number"
+              className="w-28 p-2 border rounded-lg"
+              value={fullAccessForm.monthlyPrice}
+              onChange={(e) =>
+                setFullAccessForm({ ...fullAccessForm, monthlyPrice: Number(e.target.value) })
+              }
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-gray-600 block mb-1">3 Months (₹)</label>
+            <input
+              type="number"
+              className="w-28 p-2 border rounded-lg"
+              value={fullAccessForm.threeMonthPrice}
+              onChange={(e) =>
+                setFullAccessForm({ ...fullAccessForm, threeMonthPrice: Number(e.target.value) })
+              }
+            />
+          </div>
+          <button
+            onClick={handleSaveFullAccess}
+            disabled={savingFullAccess}
+            className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50"
+          >
+            {savingFullAccess ? 'Saving...' : 'Save Full Access Price'}
+          </button>
         </div>
       </div>
 

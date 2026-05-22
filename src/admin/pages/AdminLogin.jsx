@@ -1,16 +1,23 @@
 // Admin Login Page
 // Provides secure admin authentication using Firebase
+import { sendPasswordResetEmail } from 'firebase/auth';
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { auth } from '../../firebase/config';
+import { useTheme } from '../../context/ThemeContext';
+import { adminAlertError, adminAlertSuccess, adminBtnPrimary, adminInput, adminLabel } from '../styles/adminClasses';
 
 const AdminLogin = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetMessage, setResetMessage] = useState('');
   const [error, setError] = useState('');
   
   const { currentUser, isAdmin, loading: authLoading, login, logout } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
 
   // Redirect to dashboard if already logged in as admin
@@ -47,7 +54,8 @@ const AdminLogin = () => {
         // Format Firebase authentication errors for better user experience
         let friendlyError = result.error;
         if (result.error.includes('auth/invalid-credential')) {
-          friendlyError = 'Invalid email or password. Please try again.';
+          friendlyError =
+            'Invalid email or password. Use your current password (e.g. Peddu@123) or click Reset password below.';
         } else if (result.error.includes('auth/user-not-found')) {
           friendlyError = 'No admin account found with this email.';
         } else if (result.error.includes('auth/wrong-password')) {
@@ -62,14 +70,40 @@ const AdminLogin = () => {
     }
   };
 
+  const handleResetPassword = async () => {
+    if (!email.trim()) {
+      setError('Enter your admin email first, then click Reset password.');
+      return;
+    }
+    setResetLoading(true);
+    setResetMessage('');
+    setError('');
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+      setResetMessage(`Password reset email sent to ${email.trim()}. Check your inbox (and spam).`);
+    } catch (err) {
+      setError(err.message || 'Could not send reset email.');
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-4">
-      <div className="max-w-md w-full">
-        {/* Login Card */}
-        <div className="bg-white rounded-2xl shadow-xl p-8">
-          {/* Header */}
-          <div className="text-center mb-8">
-            <div className="inline-flex items-center justify-center w-16 h-16 bg-indigo-600 rounded-full mb-4">
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 dark:from-gray-950 dark:to-gray-900 flex items-center justify-center p-4 sm:p-6">
+      <div className="max-w-md w-full min-w-0">
+        <div className="flex justify-end mb-3">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="p-2 rounded-lg text-gray-600 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-gray-800 border border-gray-200 dark:border-gray-700"
+            aria-label="Toggle theme"
+          >
+            {isDark ? '☀️' : '🌙'}
+          </button>
+        </div>
+        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-xl border border-gray-200 dark:border-gray-800 p-6 sm:p-8">
+          <div className="text-center mb-6 sm:mb-8">
+            <div className="inline-flex items-center justify-center w-14 h-14 sm:w-16 sm:h-16 bg-indigo-600 rounded-full mb-4">
               <svg
                 className="w-8 h-8 text-white"
                 fill="none"
@@ -84,62 +118,53 @@ const AdminLogin = () => {
                 />
               </svg>
             </div>
-            <h1 className="text-3xl font-bold text-gray-800">Admin Login</h1>
-            <p className="text-gray-600 mt-2">Maths Test Platform</p>
+            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white">Admin Login</h1>
+            <p className="text-gray-600 dark:text-gray-400 mt-2 text-sm sm:text-base">Maths Test Platform</p>
           </div>
 
-          {/* Error Message */}
           {error && (
-            <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg">
-              <p className="text-red-600 text-sm">{error}</p>
+            <div className={`${adminAlertError} mb-4 sm:mb-6`}>
+              <p>{error}</p>
+            </div>
+          )}
+          {resetMessage && (
+            <div className={`${adminAlertSuccess} mb-4 sm:mb-6`}>
+              <p>{resetMessage}</p>
             </div>
           )}
 
           {/* Login Form */}
-          <form onSubmit={handleSubmit} className="space-y-6">
-            {/* Email Field */}
+          <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-6">
             <div>
-              <label
-                htmlFor="email"
-                className="block text-sm font-medium text-gray-700 mb-2"
-              >
-                Email Address
-              </label>
+              <label htmlFor="email" className={adminLabel}>Email Address</label>
               <input
                 type="email"
                 id="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+                className={adminInput}
                 placeholder="admin@example.com"
                 required
               />
             </div>
 
-            {/* Password Field */}
             <div>
-              <label
-                htmlFor="password"
-                className="block text-sm font-medium text-gray-700 mb-2"
-              >
-                Password
-              </label>
+              <label htmlFor="password" className={adminLabel}>Password</label>
               <input
                 type="password"
                 id="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+                className={adminInput}
                 placeholder="••••••••"
                 required
               />
             </div>
 
-            {/* Submit Button */}
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-indigo-600 text-white py-3 rounded-lg font-semibold hover:bg-indigo-700 focus:ring-4 focus:ring-indigo-300 transition disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+              className={`${adminBtnPrimary} w-full py-3`}
             >
               {loading ? (
                 <>
@@ -171,8 +196,27 @@ const AdminLogin = () => {
             </button>
           </form>
 
+          <div className="mt-4 text-center">
+            <button
+              type="button"
+              onClick={handleResetPassword}
+              disabled={resetLoading}
+              className="text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300 disabled:opacity-50"
+            >
+              {resetLoading ? 'Sending reset email...' : 'Forgot password? Reset via email'}
+            </button>
+          </div>
+
+          <div className="mt-6 p-3 bg-gray-50 dark:bg-gray-800/50 rounded-lg text-xs text-gray-600 dark:text-gray-400 space-y-1 border border-gray-100 dark:border-gray-700">
+            <p className="font-bold text-gray-700 dark:text-gray-200">First-time admin setup</p>
+            <p>URL: <span className="font-mono">/admin/login</span> (not /login)</p>
+            <p>Email: <span className="font-mono">peddu2004@gmail.com</span></p>
+            <p>Password: your Firebase password (e.g. <span className="font-mono">Peddu@123</span>)</p>
+            <p>After reset, set Firestore <span className="font-mono">users → your UID → role = admin</span></p>
+          </div>
+
           {/* Footer */}
-          <div className="mt-8 text-center text-sm text-gray-500">
+          <div className="mt-6 text-center text-sm text-gray-500 dark:text-gray-400">
             <p>Secure admin access only</p>
           </div>
         </div>

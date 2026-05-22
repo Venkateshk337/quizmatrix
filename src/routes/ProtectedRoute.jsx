@@ -10,7 +10,13 @@ const ProtectedRoute = ({ children }) => {
 
   // Show accessible loading state while checking authentication
   if (loading) {
-    return <PageLoader label="Verifying admin access, please wait" />;
+    return (
+      <PageLoader
+        label="Verifying admin access"
+        hint="Checking your administrator permissions before opening the panel."
+        steps={['Confirming your session…', 'Loading admin profile…']}
+      />
+    );
   }
 
   // Redirect to login if not authenticated at all
